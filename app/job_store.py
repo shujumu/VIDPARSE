@@ -1,0 +1,136 @@
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+
+from app.domain import JobStatus, Platform
+
+
+@dataclass(frozen=True)
+class JobRecord:
+    id: str
+    source_url: str
+    platform: Platform
+    status: JobStatus
+    title: str | None
+    author: str | None
+    duration: float | None
+    qualities: list[int]
+    video_filename: str | None
+    cover_filename: str | None
+    error_code: str | None
+    error_message: str | None
+    created_at: str
+    updated_at: str
+
+
+class JobStore:
+    _UPDATABLE_FIELDS = {
+        "status",
+        "title",
+        "author",
+        "duration",
+        "qualities",
+        "video_filename",
+        "cover_filename",
+        "error_code",
+        "error_message",
+    }
+
+    def __init__(self, db_path: Path):
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.db_path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def initialize(self) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS jobs (
+                    id TEXT PRIMARY KEY,
+                    source_url TEXT NOT NULL,
+                    platform TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    title TEXT,
+                    author TEXT,
+                    duration REAL,
+                    qualities TEXT NOT NULL DEFAULT '[]',
+                    video_filename TEXT,
+                    cover_filename TEXT,
+                    error_code TEXT,
+                    error_message TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+
+    def create(self, job_id: str, source_url: str, platform: Platform) -> JobRecord:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO jobs (
+                    id, source_url, platform, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    job_id,
+                    source_url,
+                    platform.value,
+                    JobStatus.QUEUED.value,
+                    now,
+                    now,
+                ),
+            )
+        job = self.get(job_id)
+        assert job is not None
+        return job
+
+    def update(self, job_id: str, **fields: object) -> None:
+        unknown = set(fields) - self._UPDATABLE_FIELDS
+        if unknown:
+            raise ValueError(f"不支持的字段: {sorted(unknown)}")
+        if not fields:
+            return
+        if isinstance(fields.get("status"), JobStatus):
+            fields["status"] = fields["status"].value
+        if "qualities" in fields:
+            fields["qualities"] = json.dumps(fields["qualities"])
+        fields["updated_at"] = datetime.now(timezone.utc).isoformat()
+        assignments = ", ".join(f"{name} = ?" for name in fields)
+        values = [*fields.values(), job_id]
+        with self._connect() as connection:
+            connection.execute(
+                f"UPDATE jobs SET {assignments} WHERE id = ?",
+                values,
+            )
+
+    def get(self, job_id: str) -> JobRecord | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return JobRecord(
+            id=row["id"],
+            source_url=row["source_url"],
+            platform=Platform(row["platform"]),
+            status=JobStatus(row["status"]),
+            title=row["title"],
+            author=row["author"],
+            duration=row["duration"],
+            qualities=json.loads(row["qualities"]),
+            video_filename=row["video_filename"],
+            cover_filename=row["cover_filename"],
+            error_code=row["error_code"],
+            error_message=row["error_message"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
