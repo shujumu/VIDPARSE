@@ -1,0 +1,78 @@
+from pathlib import Path
+
+import pytest
+
+from app.domain import ParsedInput, Platform
+from app.extractor import ExtractorError, YtDlpExtractor, format_selector
+
+
+class FakeYdl:
+    def __init__(self, options, info):
+        self.options = options
+        self.info = info
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def extract_info(self, _url, download):
+        if download:
+            output = Path(self.options["paths"]["home"]) / "video.mp4"
+            output.write_bytes(b"video")
+        return self.info
+
+
+def test_format_selector_uses_best_muxable_fallback():
+    assert format_selector("best") == "bv*+ba/b"
+    assert format_selector("720") == "bv*[height<=720]+ba/b[height<=720]"
+
+
+def test_probe_maps_metadata_and_unique_qualities():
+    info = {
+        "title": "示例",
+        "uploader": "作者",
+        "duration": 12.5,
+        "thumbnail": "https://i.example/cover.jpg",
+        "formats": [
+            {"vcodec": "avc1", "height": 720},
+            {"vcodec": "avc1", "height": 1080},
+            {"vcodec": "avc1", "height": 720},
+            {"vcodec": "none", "height": None},
+        ],
+    }
+    extractor = YtDlpExtractor(ydl_factory=lambda options: FakeYdl(options, info))
+
+    metadata = extractor.probe(
+        ParsedInput("https://b23.tv/abc", Platform.BILIBILI)
+    )
+
+    assert metadata.title == "示例"
+    assert metadata.author == "作者"
+    assert metadata.qualities == [1080, 720]
+
+
+def test_download_writes_video_with_task_scoped_name(tmp_path: Path):
+    info = {"title": "示例", "formats": []}
+    extractor = YtDlpExtractor(ydl_factory=lambda options: FakeYdl(options, info))
+
+    path = extractor.download("https://b23.tv/abc", tmp_path)
+
+    assert path == tmp_path / "video.mp4"
+
+
+@pytest.mark.parametrize(
+    ("message", "code"),
+    [
+        ("Sign in to confirm your age", "LOGIN_REQUIRED"),
+        ("Fresh cookies are needed", "LOGIN_REQUIRED"),
+        ("ffmpeg not found", "FFMPEG_MISSING"),
+        ("Unsupported URL", "UNSUPPORTED_URL"),
+        ("This video is private", "RESOURCE_UNAVAILABLE"),
+    ],
+)
+def test_error_mapping(message, code):
+    error = ExtractorError.from_message(message)
+
+    assert error.code == code
