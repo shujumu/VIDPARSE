@@ -82,3 +82,14 @@ def test_upload_rejects_unsupported_extension(tmp_path: Path):
         )
 
     assert response.status_code == 415
+
+
+def test_homepage_contains_tool_controls(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    with TestClient(app) as client:
+        response = client.get("/")
+
+    assert response.status_code == 200
+    assert 'id="source-input"' in response.text
+    assert 'id="parse-button"' in response.text
+    assert 'id="result-panel"' in response.text

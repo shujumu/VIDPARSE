@@ -1,0 +1,303 @@
+:root {
+  color-scheme: light;
+  font-family: Inter, "Microsoft YaHei", system-ui, sans-serif;
+  color: #17201c;
+  background: #f4f6f5;
+  letter-spacing: 0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+button,
+textarea,
+input,
+a {
+  font: inherit;
+}
+
+.content-width,
+.header-inner {
+  width: min(1080px, calc(100% - 32px));
+  margin: 0 auto;
+}
+
+.app-header {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  background: #ffffff;
+  border-bottom: 1px solid #dbe2de;
+}
+
+.header-inner {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.app-header strong {
+  font-size: 18px;
+}
+
+.app-header span {
+  color: #66736d;
+  font-size: 13px;
+}
+
+.input-band {
+  padding: 44px 0 36px;
+  background: #ffffff;
+  border-bottom: 1px solid #dbe2de;
+}
+
+h1 {
+  margin: 0 0 24px;
+  font-size: 28px;
+  line-height: 1.25;
+}
+
+label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 650;
+}
+
+textarea {
+  width: 100%;
+  min-height: 112px;
+  resize: vertical;
+  padding: 14px 16px;
+  border: 1px solid #aeb9b3;
+  border-radius: 6px;
+  background: #ffffff;
+  color: inherit;
+  line-height: 1.6;
+}
+
+textarea:focus,
+input:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #cdeee1;
+  outline-offset: 2px;
+}
+
+textarea:focus {
+  border-color: #087a57;
+}
+
+.input-actions {
+  min-height: 48px;
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.input-actions span {
+  color: #66736d;
+  font-size: 13px;
+}
+
+.upload-row {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #dbe2de;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.upload-row label {
+  margin: 0;
+}
+
+button,
+.primary-action,
+.secondary-action {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  padding: 0 18px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button,
+.primary-action {
+  border: 1px solid #087a57;
+  background: #087a57;
+  color: #ffffff;
+}
+
+.secondary-button,
+.secondary-action {
+  border: 1px solid #aeb9b3;
+  color: #17201c;
+  background: #ffffff;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.status-band,
+.error-band {
+  padding: 18px 0;
+  border-bottom: 1px solid #dbe2de;
+}
+
+.status-band {
+  background: #eaf4ef;
+}
+
+.status-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 280px) 1fr;
+  gap: 16px;
+  align-items: center;
+}
+
+progress {
+  width: 100%;
+  accent-color: #087a57;
+}
+
+.error-band {
+  background: #fff1ef;
+  color: #8e261e;
+}
+
+.error-band p {
+  margin: 6px 0 0;
+}
+
+.result-band {
+  padding: 32px 0 48px;
+}
+
+.result-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.8fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.media-viewer {
+  min-height: 320px;
+  background: #101412;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+video {
+  display: block;
+  width: 100%;
+  max-height: 600px;
+}
+
+.media-details {
+  padding-top: 4px;
+}
+
+.eyebrow {
+  margin: 0;
+  color: #087a57;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+h2 {
+  margin: 8px 0 22px;
+  font-size: 22px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+dl {
+  margin: 0;
+  border-top: 1px solid #dbe2de;
+}
+
+dl div {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #dbe2de;
+}
+
+dt {
+  color: #66736d;
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.download-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+
+footer {
+  padding: 20px 16px 32px;
+  color: #66736d;
+  text-align: center;
+  font-size: 12px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 760px) {
+  .input-band {
+    padding-top: 28px;
+  }
+
+  h1 {
+    font-size: 24px;
+  }
+
+  .input-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .input-actions button {
+    width: 100%;
+  }
+
+  .upload-row {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .status-row,
+  .result-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .media-viewer {
+    min-height: 220px;
+  }
+}
+

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>视频素材解析</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <strong>视频素材解析</strong>
+      <span>抖音 · B 站</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="input-band" aria-labelledby="tool-title">
+      <div class="content-width">
+        <h1 id="tool-title">解析视频链接</h1>
+        <label for="source-input">视频链接或分享文案</label>
+        <textarea id="source-input" rows="4" placeholder="粘贴抖音或 B 站链接"></textarea>
+        <div class="input-actions">
+          <span id="platform-hint" aria-live="polite">支持公开可访问的视频</span>
+          <button id="parse-button" type="button">开始解析</button>
+        </div>
+
+        <div class="upload-row">
+          <label for="video-file">本地视频</label>
+          <input id="video-file" type="file" accept="video/mp4,video/webm,video/quicktime,video/x-matroska">
+          <button id="upload-button" class="secondary-button" type="button">上传视频</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="status-panel" class="status-band" hidden>
+      <div class="content-width status-row">
+        <progress id="task-progress" max="100" value="10"></progress>
+        <span id="status-text" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section id="error-panel" class="error-band" hidden>
+      <div class="content-width">
+        <strong>解析失败</strong>
+        <p id="error-text"></p>
+      </div>
+    </section>
+
+    <section id="result-panel" class="result-band" hidden>
+      <div class="content-width result-grid">
+        <div class="media-viewer">
+          <video id="video-preview" controls preload="metadata"></video>
+        </div>
+        <div class="media-details">
+          <p id="platform-label" class="eyebrow"></p>
+          <h2 id="video-title"></h2>
+          <dl>
+            <div><dt>作者</dt><dd id="video-author">-</dd></div>
+            <div><dt>时长</dt><dd id="video-duration">-</dd></div>
+            <div><dt>清晰度</dt><dd id="video-qualities">-</dd></div>
+          </dl>
+          <div class="download-actions">
+            <a id="video-download" class="primary-action" download>下载视频</a>
+            <a id="cover-download" class="secondary-action" download hidden>下载封面</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>仅处理公开可访问或已获得授权的内容</footer>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
+
