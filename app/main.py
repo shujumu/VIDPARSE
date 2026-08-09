@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from starlette.requests import Request
 
-from app.config import Settings
+from app.config import Settings, find_ffmpeg
 from app.domain import JobStatus, Platform
 from app.extractor import YtDlpExtractor
 from app.job_store import JobRecord, JobStore
@@ -58,7 +58,8 @@ def create_app(
     settings = settings or Settings.from_env()
     store = JobStore(settings.db_path)
     storage = Storage(settings.artifacts_dir)
-    extractor = YtDlpExtractor(settings.ffmpeg_path)
+    ffmpeg_path = find_ffmpeg(settings.ffmpeg_path)
+    extractor = YtDlpExtractor(ffmpeg_path, settings.cookies_file)
     executor = (
         InlineExecutor()
         if run_jobs_inline
@@ -78,6 +79,7 @@ def create_app(
     app.state.store = store
     app.state.storage = storage
     app.state.runner = runner
+    app.state.ffmpeg_available = ffmpeg_path is not None
     templates = Jinja2Templates(directory=APP_DIR / "templates")
     app.mount(
         "/static",

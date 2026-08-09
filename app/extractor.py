@@ -41,9 +41,11 @@ class YtDlpExtractor:
     def __init__(
         self,
         ffmpeg_path: str | None = None,
+        cookie_file: Path | None = None,
         ydl_factory: Callable[[dict[str, Any]], Any] = YoutubeDL,
     ):
         self.ffmpeg_path = ffmpeg_path
+        self.cookie_file = cookie_file
         self.ydl_factory = ydl_factory
 
     def _base_options(self) -> dict[str, Any]:
@@ -55,6 +57,8 @@ class YtDlpExtractor:
         }
         if self.ffmpeg_path:
             options["ffmpeg_location"] = self.ffmpeg_path
+        if self.cookie_file:
+            options["cookiefile"] = str(self.cookie_file)
         return options
 
     def probe(self, parsed: ParsedInput) -> MediaMetadata:

@@ -93,3 +93,4 @@ def test_homepage_contains_tool_controls(tmp_path: Path):
     assert 'id="source-input"' in response.text
     assert 'id="parse-button"' in response.text
     assert 'id="result-panel"' in response.text
+    assert '<link rel="icon" href="data:,">' in response.text

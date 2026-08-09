@@ -1,0 +1,56 @@
+# 视频素材解析
+
+支持抖音和 B 站公开链接及分享文案解析，下载平台公开提供的原始可用媒体流。也可上传本地视频进行预览和再次下载。
+
+## 使用边界
+
+只处理公开可访问或用户已获得授权的内容。不移除作者嵌入画面的水印，不绕过付费、私密、会员或 DRM 限制。平台规则变化、登录要求或地区限制可能导致部分链接暂时无法解析。
+
+## 环境
+
+- Python 3.11+
+- FFmpeg，B 站分离音视频合并需要
+
+## 安装
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+FFmpeg 不在 `PATH` 时，可指定可执行文件或 `bin` 目录：
+
+```powershell
+$env:APP_FFMPEG_PATH = "C:\ffmpeg\bin"
+```
+
+## 启动
+
+```powershell
+.\run.ps1
+```
+
+打开 `http://127.0.0.1:8001`。
+
+## 配置
+
+- `APP_DATA_DIR`：数据库和下载文件目录，默认 `data`
+- `APP_MAX_WORKERS`：并发下载任务数，默认 `2`
+- `APP_JOB_TTL_HOURS`：临时文件保留小时数，默认 `24`
+- `APP_MAX_UPLOAD_BYTES`：本地上传大小上限，默认 `524288000`
+- `APP_FFMPEG_PATH`：FFmpeg 可执行文件或目录
+- `APP_COOKIES_FILE`：用户自行导出的 Netscape Cookie 文件；抖音要求新鲜 Cookie 时使用
+
+## 测试
+
+```powershell
+.venv\Scripts\python.exe -m pytest -m "not live" -q
+```
+
+真实平台探测需要提供当前可公开访问的链接：
+
+```powershell
+$env:TEST_DOUYIN_URL = "https://v.douyin.com/实际短链/"
+$env:TEST_BILIBILI_URL = "https://www.bilibili.com/video/实际BV号"
+.venv\Scripts\python.exe -m pytest -m live -q
+```

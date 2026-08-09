@@ -62,6 +62,22 @@ def test_download_writes_video_with_task_scoped_name(tmp_path: Path):
     assert path == tmp_path / "video.mp4"
 
 
+def test_probe_passes_explicit_cookie_file(tmp_path: Path):
+    cookie_file = tmp_path / "cookies.txt"
+    captured = {}
+    info = {"title": "示例", "formats": []}
+
+    def factory(options):
+        captured.update(options)
+        return FakeYdl(options, info)
+
+    extractor = YtDlpExtractor(cookie_file=cookie_file, ydl_factory=factory)
+
+    extractor.probe(ParsedInput("https://v.douyin.com/abc", Platform.DOUYIN))
+
+    assert captured["cookiefile"] == str(cookie_file)
+
+
 @pytest.mark.parametrize(
     ("message", "code"),
     [

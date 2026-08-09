@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import shutil
 
 
 @dataclass(frozen=True)
@@ -10,6 +11,7 @@ class Settings:
     job_ttl_hours: int = 24
     max_upload_bytes: int = 500 * 1024 * 1024
     ffmpeg_path: str | None = None
+    cookies_file: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -29,4 +31,21 @@ class Settings:
                 os.getenv("APP_MAX_UPLOAD_BYTES", str(500 * 1024 * 1024))
             ),
             ffmpeg_path=os.getenv("APP_FFMPEG_PATH") or None,
+            cookies_file=(
+                Path(os.environ["APP_COOKIES_FILE"]).resolve()
+                if os.getenv("APP_COOKIES_FILE")
+                else None
+            ),
         )
+
+
+def find_ffmpeg(configured: str | None) -> str | None:
+    if configured:
+        path = Path(configured)
+        if path.is_file():
+            return str(path)
+        directory_candidate = path / "ffmpeg.exe"
+        if directory_candidate.is_file():
+            return str(directory_candidate)
+        return None
+    return shutil.which("ffmpeg")
