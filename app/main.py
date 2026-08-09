@@ -1,0 +1,177 @@
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from pathlib import Path
+import uuid
+
+from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
+from starlette.requests import Request
+
+from app.config import Settings
+from app.domain import JobStatus, Platform
+from app.extractor import YtDlpExtractor
+from app.job_store import JobRecord, JobStore
+from app.storage import Storage
+from app.task_runner import TaskRunner
+from app.url_parser import InputError, parse_input
+
+
+APP_DIR = Path(__file__).parent
+
+
+class InlineExecutor:
+    def submit(self, function, *args):
+        future = Future()
+        try:
+            future.set_result(function(*args))
+        except Exception as exc:
+            future.set_exception(exc)
+        return future
+
+
+class CreateJobRequest(BaseModel):
+    input_text: str = Field(min_length=1, max_length=4096)
+
+
+def job_payload(job: JobRecord) -> dict[str, object]:
+    return {
+        "id": job.id,
+        "platform": job.platform.value,
+        "status": job.status.value,
+        "title": job.title,
+        "author": job.author,
+        "duration": job.duration,
+        "qualities": job.qualities,
+        "error_code": job.error_code,
+        "error_message": job.error_message,
+        "video_url": f"/api/jobs/{job.id}/video" if job.video_filename else None,
+        "cover_url": f"/api/jobs/{job.id}/cover" if job.cover_filename else None,
+    }
+
+
+def create_app(
+    settings: Settings | None = None, run_jobs_inline: bool = False
+) -> FastAPI:
+    settings = settings or Settings.from_env()
+    store = JobStore(settings.db_path)
+    storage = Storage(settings.artifacts_dir)
+    extractor = YtDlpExtractor(settings.ffmpeg_path)
+    executor = (
+        InlineExecutor()
+        if run_jobs_inline
+        else ThreadPoolExecutor(max_workers=settings.max_workers)
+    )
+    runner = TaskRunner(store, storage, extractor, executor)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        store.initialize()
+        storage.cleanup_expired(settings.job_ttl_hours)
+        yield
+        if isinstance(executor, ThreadPoolExecutor):
+            executor.shutdown(wait=True, cancel_futures=False)
+
+    app = FastAPI(title="视频素材解析", lifespan=lifespan)
+    app.state.store = store
+    app.state.storage = storage
+    app.state.runner = runner
+    templates = Jinja2Templates(directory=APP_DIR / "templates")
+    app.mount(
+        "/static",
+        StaticFiles(directory=APP_DIR / "static", check_dir=False),
+        name="static",
+    )
+
+    @app.get("/", response_class=HTMLResponse)
+    async def index(request: Request):
+        return templates.TemplateResponse(request=request, name="index.html")
+
+    @app.post("/api/jobs", status_code=202)
+    async def create_job(request: CreateJobRequest):
+        try:
+            parsed = parse_input(request.input_text)
+        except InputError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        job_id = uuid.uuid4().hex
+        job = store.create(job_id, parsed.url, parsed.platform)
+        runner.submit(job_id, parsed)
+        return job_payload(store.get(job_id) or job)
+
+    @app.post("/api/uploads", status_code=201)
+    async def upload_video(file: UploadFile):
+        original_name = file.filename or "upload.mp4"
+        suffix = Path(original_name).suffix.lower()
+        if suffix not in {".mp4", ".webm", ".mov", ".mkv"}:
+            raise HTTPException(status_code=415, detail="仅支持常见视频文件")
+
+        job_id = uuid.uuid4().hex
+        store.create(job_id, f"upload://{original_name}", Platform.UPLOAD)
+        job_dir = storage.create_job_dir(job_id)
+        destination = job_dir / f"video{suffix}"
+        size = 0
+        try:
+            with destination.open("wb") as output:
+                while chunk := await file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > settings.max_upload_bytes:
+                        raise HTTPException(
+                            status_code=413, detail="上传文件超过大小限制"
+                        )
+                    output.write(chunk)
+        except Exception:
+            destination.unlink(missing_ok=True)
+            raise
+        finally:
+            await file.close()
+
+        store.update(
+            job_id,
+            status=JobStatus.COMPLETED,
+            title=Path(original_name).stem,
+            video_filename=destination.name,
+        )
+        job = store.get(job_id)
+        assert job is not None
+        return job_payload(job)
+
+    @app.get("/api/jobs/{job_id}")
+    async def get_job(job_id: str):
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        return job_payload(job)
+
+    def artifact_response(job_id: str, kind: str) -> FileResponse:
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        filename = job.video_filename if kind == "video" else job.cover_filename
+        if not filename:
+            raise HTTPException(status_code=404, detail="文件不存在")
+        try:
+            path = storage.resolve_artifact(job_id, filename)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="非法文件路径") from exc
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="文件已过期")
+        return FileResponse(
+            path,
+            filename=path.name,
+            content_disposition_type="inline",
+        )
+
+    @app.get("/api/jobs/{job_id}/video")
+    async def download_video(job_id: str):
+        return artifact_response(job_id, "video")
+
+    @app.get("/api/jobs/{job_id}/cover")
+    async def download_cover(job_id: str):
+        return artifact_response(job_id, "cover")
+
+    return app
+
+
+app = create_app()
