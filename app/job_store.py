@@ -17,6 +17,7 @@ class JobRecord:
     author: str | None
     duration: float | None
     qualities: list[int]
+    selected_quality: str | None
     video_filename: str | None
     cover_filename: str | None
     error_code: str | None
@@ -32,6 +33,7 @@ class JobStore:
         "author",
         "duration",
         "qualities",
+        "selected_quality",
         "video_filename",
         "cover_filename",
         "error_code",
@@ -60,6 +62,7 @@ class JobStore:
                     author TEXT,
                     duration REAL,
                     qualities TEXT NOT NULL DEFAULT '[]',
+                    selected_quality TEXT,
                     video_filename TEXT,
                     cover_filename TEXT,
                     error_code TEXT,
@@ -69,6 +72,14 @@ class JobStore:
                 )
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(jobs)")
+            }
+            if "selected_quality" not in columns:
+                connection.execute(
+                    "ALTER TABLE jobs ADD COLUMN selected_quality TEXT"
+                )
 
     def create(self, job_id: str, source_url: str, platform: Platform) -> JobRecord:
         now = datetime.now(timezone.utc).isoformat()
@@ -111,6 +122,25 @@ class JobStore:
                 values,
             )
 
+    def claim_download(self, job_id: str, quality: str) -> bool:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE jobs
+                SET status = ?, selected_quality = ?, updated_at = ?
+                WHERE id = ? AND status = ?
+                """,
+                (
+                    JobStatus.DOWNLOADING.value,
+                    quality,
+                    now,
+                    job_id,
+                    JobStatus.READY.value,
+                ),
+            )
+        return cursor.rowcount == 1
+
     def get(self, job_id: str) -> JobRecord | None:
         with self._connect() as connection:
             row = connection.execute(
@@ -127,6 +157,7 @@ class JobStore:
             author=row["author"],
             duration=row["duration"],
             qualities=json.loads(row["qualities"]),
+            selected_quality=row["selected_quality"],
             video_filename=row["video_filename"],
             cover_filename=row["cover_filename"],
             error_code=row["error_code"],

@@ -12,6 +12,7 @@ class Platform(StrEnum):
 class JobStatus(StrEnum):
     QUEUED = "queued"
     PARSING = "parsing"
+    READY = "ready"
     DOWNLOADING = "downloading"
     MERGING = "merging"
     COMPLETED = "completed"
