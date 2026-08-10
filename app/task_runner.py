@@ -23,10 +23,10 @@ class TaskRunner:
         self.extractor = extractor
         self.executor = executor
 
-    def submit(self, job_id: str, parsed: ParsedInput) -> None:
-        self.executor.submit(self._run, job_id, parsed)
+    def submit_probe(self, job_id: str, parsed: ParsedInput) -> None:
+        self.executor.submit(self._probe, job_id, parsed)
 
-    def _run(self, job_id: str, parsed: ParsedInput) -> None:
+    def _probe(self, job_id: str, parsed: ParsedInput) -> None:
         try:
             self.store.update(job_id, status=JobStatus.PARSING)
             metadata = self.extractor.probe(parsed)
@@ -36,10 +36,21 @@ class TaskRunner:
                 author=metadata.author,
                 duration=metadata.duration,
                 qualities=metadata.qualities,
-                status=JobStatus.DOWNLOADING,
+                status=JobStatus.READY,
             )
+        except ExtractorError as exc:
+            self._fail(job_id, exc.code, exc.user_message)
+        except Exception:
+            logger.exception("Unexpected error while probing job %s", job_id)
+            self._fail(job_id, "INTERNAL_ERROR", "服务器处理失败，请稍后重试")
+
+    def submit_download(self, job_id: str, url: str, quality: str) -> None:
+        self.executor.submit(self._download, job_id, url, quality)
+
+    def _download(self, job_id: str, url: str, quality: str) -> None:
+        try:
             job_dir = self.storage.create_job_dir(job_id)
-            video_path = self.extractor.download(parsed.url, job_dir)
+            video_path = self.extractor.download(url, job_dir, quality)
             cover_path = self.extractor.find_cover(job_dir)
             self.store.update(
                 job_id,
@@ -48,17 +59,15 @@ class TaskRunner:
                 cover_filename=cover_path.name if cover_path else None,
             )
         except ExtractorError as exc:
-            self.store.update(
-                job_id,
-                status=JobStatus.FAILED,
-                error_code=exc.code,
-                error_message=exc.user_message,
-            )
+            self._fail(job_id, exc.code, exc.user_message)
         except Exception:
-            logger.exception("Unexpected error while processing job %s", job_id)
-            self.store.update(
-                job_id,
-                status=JobStatus.FAILED,
-                error_code="INTERNAL_ERROR",
-                error_message="服务器处理失败，请稍后重试",
-            )
+            logger.exception("Unexpected error while downloading job %s", job_id)
+            self._fail(job_id, "INTERNAL_ERROR", "服务器处理失败，请稍后重试")
+
+    def _fail(self, job_id: str, code: str, message: str) -> None:
+        self.store.update(
+            job_id,
+            status=JobStatus.FAILED,
+            error_code=code,
+            error_message=message,
+        )

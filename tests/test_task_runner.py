@@ -13,10 +13,14 @@ class ImmediateExecutor:
 
 
 class SuccessfulExtractor:
+    def __init__(self):
+        self.downloaded_quality = None
+
     def probe(self, _parsed):
         return MediaMetadata("标题", "作者", 10, None, [1080, 720])
 
     def download(self, _url, job_dir, quality="best"):
+        self.downloaded_quality = quality
         path = job_dir / "video.mp4"
         path.write_bytes(b"video")
         return path
@@ -38,18 +42,37 @@ def make_runner(tmp_path: Path, extractor):
     return runner, store
 
 
-def test_successful_task_reaches_completed(tmp_path: Path):
-    runner, store = make_runner(tmp_path, SuccessfulExtractor())
+def test_probe_task_stops_at_ready_without_downloading(tmp_path: Path):
+    extractor = SuccessfulExtractor()
+    runner, store = make_runner(tmp_path, extractor)
     parsed = ParsedInput("https://b23.tv/abc", Platform.BILIBILI)
     store.create("job-1", parsed.url, parsed.platform)
 
-    runner.submit("job-1", parsed)
+    runner.submit_probe("job-1", parsed)
+
+    job = store.get("job-1")
+    assert job is not None
+    assert job.status is JobStatus.READY
+    assert job.video_filename is None
+    assert job.qualities == [1080, 720]
+    assert extractor.downloaded_quality is None
+
+
+def test_download_task_uses_selected_quality(tmp_path: Path):
+    extractor = SuccessfulExtractor()
+    runner, store = make_runner(tmp_path, extractor)
+    parsed = ParsedInput("https://b23.tv/abc", Platform.BILIBILI)
+    store.create("job-1", parsed.url, parsed.platform)
+    store.update("job-1", status=JobStatus.READY)
+    assert store.claim_download("job-1", "720") is True
+
+    runner.submit_download("job-1", parsed.url, "720")
 
     job = store.get("job-1")
     assert job is not None
     assert job.status is JobStatus.COMPLETED
     assert job.video_filename == "video.mp4"
-    assert job.qualities == [1080, 720]
+    assert extractor.downloaded_quality == "720"
 
 
 def test_failed_task_keeps_user_facing_error(tmp_path: Path):
@@ -57,7 +80,7 @@ def test_failed_task_keeps_user_facing_error(tmp_path: Path):
     parsed = ParsedInput("https://b23.tv/abc", Platform.BILIBILI)
     store.create("job-2", parsed.url, parsed.platform)
 
-    runner.submit("job-2", parsed)
+    runner.submit_probe("job-2", parsed)
 
     job = store.get("job-2")
     assert job is not None
