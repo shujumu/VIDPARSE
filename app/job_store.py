@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
@@ -24,6 +24,10 @@ class JobRecord:
     audio_filename: str | None
     transcript: str | None
     transcript_filename: str | None
+    transcript_segments: list[dict[str, object]]
+    srt_filename: str | None
+    audio_error: str | None
+    transcription_error: str | None
     cover_filename: str | None
     error_code: str | None
     error_message: str | None
@@ -45,6 +49,10 @@ class JobStore:
         "audio_filename",
         "transcript",
         "transcript_filename",
+        "transcript_segments",
+        "srt_filename",
+        "audio_error",
+        "transcription_error",
         "cover_filename",
         "error_code",
         "error_message",
@@ -79,6 +87,10 @@ class JobStore:
                     audio_filename TEXT,
                     transcript TEXT,
                     transcript_filename TEXT,
+                    transcript_segments TEXT NOT NULL DEFAULT '[]',
+                    srt_filename TEXT,
+                    audio_error TEXT,
+                    transcription_error TEXT,
                     cover_filename TEXT,
                     error_code TEXT,
                     error_message TEXT,
@@ -104,6 +116,10 @@ class JobStore:
                 ("tags", "TEXT NOT NULL DEFAULT '[]'"),
                 ("transcript", "TEXT"),
                 ("transcript_filename", "TEXT"),
+                ("transcript_segments", "TEXT NOT NULL DEFAULT '[]'"),
+                ("srt_filename", "TEXT"),
+                ("audio_error", "TEXT"),
+                ("transcription_error", "TEXT"),
             ):
                 if name not in columns:
                     connection.execute(
@@ -144,6 +160,10 @@ class JobStore:
             fields["qualities"] = json.dumps(fields["qualities"])
         if "tags" in fields:
             fields["tags"] = json.dumps(fields["tags"], ensure_ascii=False)
+        if "transcript_segments" in fields:
+            fields["transcript_segments"] = json.dumps(
+                fields["transcript_segments"], ensure_ascii=False
+            )
         fields["updated_at"] = datetime.now(timezone.utc).isoformat()
         assignments = ", ".join(f"{name} = ?" for name in fields)
         values = [*fields.values(), job_id]
@@ -179,6 +199,10 @@ class JobStore:
             ).fetchone()
         if row is None:
             return None
+        return self._record_from_row(row)
+
+    @staticmethod
+    def _record_from_row(row: sqlite3.Row) -> JobRecord:
         return JobRecord(
             id=row["id"],
             source_url=row["source_url"],
@@ -195,9 +219,49 @@ class JobStore:
             audio_filename=row["audio_filename"],
             transcript=row["transcript"],
             transcript_filename=row["transcript_filename"],
+            transcript_segments=json.loads(row["transcript_segments"]),
+            srt_filename=row["srt_filename"],
+            audio_error=row["audio_error"],
+            transcription_error=row["transcription_error"],
             cover_filename=row["cover_filename"],
             error_code=row["error_code"],
             error_message=row["error_message"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
+
+    def list_recent(self, limit: int = 20) -> list[JobRecord]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [self._record_from_row(row) for row in rows]
+
+    def list_expired(self, ttl_hours: int) -> list[str]:
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(hours=ttl_hours)
+        ).isoformat()
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT id FROM jobs WHERE created_at < ? ORDER BY id",
+                (cutoff,),
+            ).fetchall()
+        return [row["id"] for row in rows]
+
+    def delete(self, job_id: str) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM jobs WHERE id = ?", (job_id,)
+            )
+        return cursor.rowcount == 1
+
+    def delete_many(self, job_ids: list[str]) -> int:
+        if not job_ids:
+            return 0
+        placeholders = ", ".join("?" for _ in job_ids)
+        with self._connect() as connection:
+            cursor = connection.execute(
+                f"DELETE FROM jobs WHERE id IN ({placeholders})", job_ids
+            )
+        return cursor.rowcount

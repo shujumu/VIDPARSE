@@ -8,7 +8,7 @@ import shutil
 class Settings:
     data_dir: Path = Path("data")
     max_workers: int = 2
-    job_ttl_hours: int = 24
+    job_ttl_hours: int = 168
     max_upload_bytes: int = 500 * 1024 * 1024
     ffmpeg_path: str | None = None
     cookies_file: Path | None = None
@@ -28,7 +28,7 @@ class Settings:
         return cls(
             data_dir=Path(os.getenv("APP_DATA_DIR", "data")).resolve(),
             max_workers=int(os.getenv("APP_MAX_WORKERS", "2")),
-            job_ttl_hours=int(os.getenv("APP_JOB_TTL_HOURS", "24")),
+            job_ttl_hours=int(os.getenv("APP_JOB_TTL_HOURS", "168")),
             max_upload_bytes=int(
                 os.getenv("APP_MAX_UPLOAD_BYTES", str(500 * 1024 * 1024))
             ),

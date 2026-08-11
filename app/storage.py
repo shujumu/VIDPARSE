@@ -28,6 +28,14 @@ class Storage:
             raise ValueError("非法文件路径")
         return candidate
 
+    def delete_job(self, job_id: str) -> bool:
+        self._validate_job_id(job_id)
+        job_dir = (self.artifacts_dir / job_id).resolve()
+        if not job_dir.is_dir():
+            return False
+        shutil.rmtree(job_dir)
+        return True
+
     def cleanup_expired(self, ttl_hours: int) -> list[str]:
         cutoff = datetime.now(timezone.utc).timestamp() - ttl_hours * 3600
         removed: list[str] = []

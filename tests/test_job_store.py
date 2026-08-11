@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from app.domain import JobStatus, Platform
@@ -83,3 +84,51 @@ def test_initialize_migrates_database_without_selected_quality(tmp_path: Path):
     job = store.create("job-1", "https://b23.tv/abc", Platform.BILIBILI)
 
     assert job.selected_quality is None
+    assert job.audio_error is None
+    assert job.transcription_error is None
+    assert job.transcript_segments == []
+    assert job.srt_filename is None
+
+
+def test_list_recent_orders_newest_first(tmp_path: Path):
+    store = JobStore(tmp_path / "jobs.db")
+    store.initialize()
+    store.create("older", "https://b23.tv/old", Platform.BILIBILI)
+    store.create("newer", "https://b23.tv/new", Platform.BILIBILI)
+    with sqlite3.connect(store.db_path) as connection:
+        connection.execute(
+            "UPDATE jobs SET created_at = ? WHERE id = ?",
+            ("2026-01-01T00:00:00+00:00", "older"),
+        )
+        connection.execute(
+            "UPDATE jobs SET created_at = ? WHERE id = ?",
+            ("2026-01-02T00:00:00+00:00", "newer"),
+        )
+
+    assert [job.id for job in store.list_recent()] == ["newer", "older"]
+
+
+def test_list_expired_includes_jobs_without_artifact_directories(tmp_path: Path):
+    store = JobStore(tmp_path / "jobs.db")
+    store.initialize()
+    store.create("old", "https://b23.tv/old", Platform.BILIBILI)
+    store.create("fresh", "https://b23.tv/new", Platform.BILIBILI)
+    old_time = (datetime.now(timezone.utc) - timedelta(hours=169)).isoformat()
+    with sqlite3.connect(store.db_path) as connection:
+        connection.execute(
+            "UPDATE jobs SET created_at = ? WHERE id = ?", (old_time, "old")
+        )
+
+    assert store.list_expired(ttl_hours=168) == ["old"]
+
+
+def test_delete_and_delete_many_remove_records(tmp_path: Path):
+    store = JobStore(tmp_path / "jobs.db")
+    store.initialize()
+    for job_id in ("one", "two", "three"):
+        store.create(job_id, f"https://b23.tv/{job_id}", Platform.BILIBILI)
+
+    assert store.delete("one") is True
+    assert store.delete("missing") is False
+    assert store.delete_many(["two", "three"]) == 2
+    assert store.list_recent() == []

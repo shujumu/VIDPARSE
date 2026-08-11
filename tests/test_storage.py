@@ -36,3 +36,13 @@ def test_cleanup_removes_only_expired_job_directories(tmp_path: Path):
     assert removed == ["old"]
     assert not old_dir.exists()
     assert fresh_dir.exists()
+
+
+def test_delete_job_is_idempotent(tmp_path: Path):
+    storage = Storage(tmp_path)
+    job_dir = storage.create_job_dir("abc-123")
+    (job_dir / "video.mp4").write_bytes(b"video")
+
+    assert storage.delete_job("abc-123") is True
+    assert storage.delete_job("abc-123") is False
+    assert not job_dir.exists()
