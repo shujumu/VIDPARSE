@@ -80,7 +80,7 @@ class TaskRunner:
     def _audio(self, job_id: str, url: str) -> None:
         try:
             job_dir = self.storage.create_job_dir(job_id)
-            audio_path = self.extractor.download_audio(url, job_dir)
+            audio_path = self._obtain_audio(job_id, url, job_dir)
             current = self.store.get(job_id)
             final_status = (
                 JobStatus.COMPLETED
@@ -112,7 +112,7 @@ class TaskRunner:
                     job_id, current.audio_filename
                 )
             else:
-                audio_path = self.extractor.download_audio(url, job_dir)
+                audio_path = self._obtain_audio(job_id, url, job_dir)
             result = self.transcriber.transcribe(audio_path)
             transcript_path = job_dir / "transcript.txt"
             transcript_path.write_text(
@@ -146,6 +146,17 @@ class TaskRunner:
         except Exception:
             logger.exception("Unexpected error while transcribing job %s", job_id)
             self._fail(job_id, "INTERNAL_ERROR", "文案提取失败，请稍后重试")
+
+    def _obtain_audio(self, job_id: str, url: str, job_dir):
+        current = self.store.get(job_id)
+        if current and current.platform.value == "upload":
+            if not current.video_filename:
+                raise ExtractorError("OUTPUT_MISSING", "未找到本地视频文件")
+            video_path = self.storage.resolve_artifact(
+                job_id, current.video_filename
+            )
+            return self.extractor.extract_local_audio(video_path, job_dir)
+        return self.extractor.download_audio(url, job_dir)
 
     def _fail(self, job_id: str, code: str, message: str) -> None:
         self.store.update(

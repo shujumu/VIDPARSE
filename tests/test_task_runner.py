@@ -16,6 +16,7 @@ class ImmediateExecutor:
 class SuccessfulExtractor:
     def __init__(self):
         self.downloaded_quality = None
+        self.local_audio_source = None
 
     def probe(self, _parsed):
         return MediaMetadata("标题", "作者", 10, None, [1080, 720], "简介", ["标签"])
@@ -30,6 +31,12 @@ class SuccessfulExtractor:
         return None
 
     def download_audio(self, _url, job_dir):
+        path = job_dir / "audio.m4a"
+        path.write_bytes(b"audio")
+        return path
+
+    def extract_local_audio(self, video_path, job_dir):
+        self.local_audio_source = video_path
         path = job_dir / "audio.m4a"
         path.write_bytes(b"audio")
         return path
@@ -113,6 +120,36 @@ def test_audio_and_transcription_tasks_complete_product_loop(tmp_path: Path):
     assert (tmp_path / "artifacts" / "job-1" / "transcript.srt").read_text(
         encoding="utf-8"
     ) == "1\n00:00:00,000 --> 00:00:01,500\n识别文案\n"
+
+
+def test_local_upload_uses_uploaded_video_for_audio_and_transcription(tmp_path: Path):
+    extractor = SuccessfulExtractor()
+    runner, store = make_runner(tmp_path, extractor)
+    runner.transcriber = type(
+        "Transcriber",
+        (),
+        {
+            "transcribe": lambda _self, _path: TranscriptionResult(
+                "本地文案", [TranscriptSegment(0.0, 1.0, "本地文案")]
+            )
+        },
+    )()
+    store.create("upload-1", "upload://clip.mp4", Platform.UPLOAD)
+    job_dir = runner.storage.create_job_dir("upload-1")
+    video_path = job_dir / "video.mp4"
+    video_path.write_bytes(b"video")
+    store.update(
+        "upload-1", status=JobStatus.COMPLETED, video_filename="video.mp4"
+    )
+
+    runner.submit_audio("upload-1", "upload://clip.mp4")
+    runner.submit_transcription("upload-1", "upload://clip.mp4")
+
+    job = store.get("upload-1")
+    assert job is not None
+    assert extractor.local_audio_source == video_path
+    assert job.audio_filename == "audio.m4a"
+    assert job.transcript == "本地文案"
 
 
 def test_failed_task_keeps_user_facing_error(tmp_path: Path):

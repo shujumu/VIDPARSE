@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.domain import JobStatus
 from app.main import create_app
+from app.transcription import TranscriptionResult, TranscriptSegment
 
 
 def make_selectable_app(tmp_path: Path, qualities: list[int]):
@@ -133,7 +134,17 @@ def test_job_exposes_metadata_and_audio_download(tmp_path: Path):
 def test_job_transcribes_audio_and_exposes_text_download(tmp_path: Path):
     app, _selected = make_selectable_app(tmp_path, [720])
     app.state.runner.transcriber = type(
-        "Transcriber", (), {"transcribe": lambda _self, _path: "第一句。\n第二句。"}
+        "Transcriber",
+        (),
+        {
+            "transcribe": lambda _self, _path: TranscriptionResult(
+                "第一句。\n第二句。",
+                [
+                    TranscriptSegment(0.0, 1.0, "第一句。"),
+                    TranscriptSegment(1.0, 2.0, "第二句。"),
+                ],
+            )
+        },
     )()
 
     with TestClient(app) as client:
@@ -179,6 +190,27 @@ def test_local_video_upload_is_saved_as_completed_job(tmp_path: Path):
         assert payload["platform"] == "upload"
         downloaded = client.get(payload["video_url"])
         assert downloaded.content == b"video"
+
+
+def test_local_upload_can_extract_audio(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+
+    def fake_local_audio(_video_path, job_dir):
+        audio_path = job_dir / "audio.m4a"
+        audio_path.write_bytes(b"audio")
+        return audio_path
+
+    app.state.runner.extractor.extract_local_audio = fake_local_audio
+    with TestClient(app) as client:
+        uploaded = client.post(
+            "/api/uploads",
+            files={"file": ("clip.mp4", b"video", "video/mp4")},
+        ).json()
+        response = client.post(f"/api/jobs/{uploaded['id']}/audio")
+        payload = response.json()
+
+        assert response.status_code == 202
+        assert client.get(payload["audio_url"]).content == b"audio"
 
 
 def test_upload_rejects_unsupported_extension(tmp_path: Path):

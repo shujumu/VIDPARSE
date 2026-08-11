@@ -86,6 +86,37 @@ def test_download_audio_writes_audio_with_task_scoped_name(tmp_path: Path):
     ]
 
 
+def test_extract_local_audio_uses_ffmpeg_without_video_stream(tmp_path: Path):
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+    captured = []
+
+    def command_runner(command, **options):
+        captured.extend(command)
+        assert options["check"] is True
+        Path(command[-1]).write_bytes(b"audio")
+
+    extractor = YtDlpExtractor(
+        ffmpeg_path="ffmpeg.exe", command_runner=command_runner
+    )
+
+    audio_path = extractor.extract_local_audio(video_path, tmp_path)
+
+    assert audio_path == tmp_path / "audio.m4a"
+    assert captured[0] == "ffmpeg.exe"
+    assert "-vn" in captured
+    assert captured[captured.index("-c:a") + 1] == "aac"
+
+
+def test_extract_local_audio_requires_ffmpeg(tmp_path: Path):
+    extractor = YtDlpExtractor(ffmpeg_path=None)
+
+    with pytest.raises(ExtractorError) as raised:
+        extractor.extract_local_audio(tmp_path / "video.mp4", tmp_path)
+
+    assert raised.value.code == "FFMPEG_MISSING"
+
+
 def test_probe_passes_explicit_cookie_file(tmp_path: Path):
     cookie_file = tmp_path / "cookies.txt"
     captured = {}

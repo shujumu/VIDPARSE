@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from pathlib import Path
+import subprocess
 from typing import Any
 
 from yt_dlp import YoutubeDL
@@ -43,10 +44,12 @@ class YtDlpExtractor:
         ffmpeg_path: str | None = None,
         cookie_file: Path | None = None,
         ydl_factory: Callable[[dict[str, Any]], Any] = YoutubeDL,
+        command_runner: Callable[..., Any] = subprocess.run,
     ):
         self.ffmpeg_path = ffmpeg_path
         self.cookie_file = cookie_file
         self.ydl_factory = ydl_factory
+        self.command_runner = command_runner
 
     def _base_options(self) -> dict[str, Any]:
         options: dict[str, Any] = {
@@ -148,6 +151,37 @@ class YtDlpExtractor:
         if audio is None:
             raise ExtractorError("OUTPUT_MISSING", "下载完成但未找到音频文件")
         return audio
+
+    def extract_local_audio(self, video_path: Path, job_dir: Path) -> Path:
+        if not self.ffmpeg_path:
+            raise ExtractorError(
+                "FFMPEG_MISSING", "未找到 FFmpeg，无法提取本地视频音频"
+            )
+        audio_path = job_dir / "audio.m4a"
+        command = [
+            self.ffmpeg_path,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            str(video_path),
+            "-vn",
+            "-c:a",
+            "aac",
+            str(audio_path),
+        ]
+        try:
+            self.command_runner(command, check=True, capture_output=True)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise ExtractorError(
+                "AUDIO_EXTRACTION_FAILED", "本地视频音频提取失败"
+            ) from exc
+        if not audio_path.is_file():
+            raise ExtractorError(
+                "OUTPUT_MISSING", "音频提取完成但未找到输出文件"
+            )
+        return audio_path
 
     @staticmethod
     def find_cover(job_dir: Path) -> Path | None:
