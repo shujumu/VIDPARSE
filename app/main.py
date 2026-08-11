@@ -36,6 +36,10 @@ class CreateJobRequest(BaseModel):
     input_text: str = Field(min_length=1, max_length=4096)
 
 
+class DownloadJobRequest(BaseModel):
+    quality: str = Field(pattern=r"^(best|[1-9][0-9]{1,4})$")
+
+
 def job_payload(job: JobRecord) -> dict[str, object]:
     return {
         "id": job.id,
@@ -45,6 +49,7 @@ def job_payload(job: JobRecord) -> dict[str, object]:
         "author": job.author,
         "duration": job.duration,
         "qualities": job.qualities,
+        "selected_quality": job.selected_quality,
         "error_code": job.error_code,
         "error_message": job.error_message,
         "video_url": f"/api/jobs/{job.id}/video" if job.video_filename else None,
@@ -99,8 +104,27 @@ def create_app(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         job_id = uuid.uuid4().hex
         job = store.create(job_id, parsed.url, parsed.platform)
-        runner.submit(job_id, parsed)
+        runner.submit_probe(job_id, parsed)
         return job_payload(store.get(job_id) or job)
+
+    @app.post("/api/jobs/{job_id}/download", status_code=202)
+    async def start_download(job_id: str, request: DownloadJobRequest):
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        if job.status is not JobStatus.READY:
+            raise HTTPException(status_code=409, detail="任务当前不能开始下载")
+
+        allowed = {str(value) for value in job.qualities} or {"best"}
+        if request.quality not in allowed:
+            raise HTTPException(status_code=422, detail="所选清晰度不可用")
+        if not store.claim_download(job_id, request.quality):
+            raise HTTPException(status_code=409, detail="下载任务已经开始")
+
+        runner.submit_download(job_id, job.source_url, request.quality)
+        current = store.get(job_id)
+        assert current is not None
+        return job_payload(current)
 
     @app.post("/api/uploads", status_code=201)
     async def upload_video(file: UploadFile):

@@ -50,8 +50,8 @@
     </section>
 
     <section id="result-panel" class="result-band" hidden>
-      <div class="content-width result-grid">
-        <div class="media-viewer">
+      <div id="result-grid" class="content-width result-grid">
+        <div id="media-viewer" class="media-viewer" hidden>
           <video id="video-preview" controls preload="metadata"></video>
         </div>
         <div class="media-details">
@@ -60,10 +60,17 @@
           <dl>
             <div><dt>作者</dt><dd id="video-author">-</dd></div>
             <div><dt>时长</dt><dd id="video-duration">-</dd></div>
-            <div><dt>清晰度</dt><dd id="video-qualities">-</dd></div>
+            <div id="quality-row">
+              <dt>清晰度</dt>
+              <dd>
+                <div id="quality-options" class="quality-options" role="radiogroup" aria-label="选择下载清晰度"></div>
+                <span id="selected-quality" hidden></span>
+              </dd>
+            </div>
           </dl>
           <div class="download-actions">
-            <a id="video-download" class="primary-action" download>下载视频</a>
+            <button id="quality-download" type="button" hidden>下载所选画质</button>
+            <a id="video-download" class="primary-action" download hidden>下载视频</a>
             <a id="cover-download" class="secondary-action" download hidden>下载封面</a>
           </div>
         </div>

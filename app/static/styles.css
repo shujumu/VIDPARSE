@@ -195,6 +195,14 @@ progress {
   align-items: start;
 }
 
+.result-grid.selection-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.result-grid.selection-only .media-details {
+  max-width: 720px;
+}
+
 .media-viewer {
   min-height: 320px;
   background: #101412;
@@ -248,6 +256,54 @@ dt {
 dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.quality-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.quality-option {
+  position: relative;
+  display: inline-flex;
+  margin: 0;
+  font-weight: 500;
+}
+
+.quality-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.quality-option span {
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 14px;
+  border: 1px solid #aeb9b3;
+  border-radius: 6px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.quality-option input:checked + span {
+  border-color: #087a57;
+  background: #eaf4ef;
+  color: #075f46;
+  font-weight: 700;
+}
+
+.quality-option input:focus-visible + span {
+  outline: 3px solid #cdeee1;
+  outline-offset: 2px;
+}
+
+.quality-option input:disabled + span {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .download-actions {
