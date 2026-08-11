@@ -43,6 +43,16 @@ def test_claim_download_only_succeeds_once(tmp_path: Path):
     assert job.selected_quality == "720"
 
 
+def test_claim_action_only_starts_from_available_status(tmp_path: Path):
+    store = JobStore(tmp_path / "jobs.db")
+    store.initialize()
+    store.create("job-1", "https://b23.tv/abc", Platform.BILIBILI)
+    store.update("job-1", status=JobStatus.READY)
+
+    assert store.claim_action("job-1", JobStatus.PROCESSING_AUDIO) is True
+    assert store.claim_action("job-1", JobStatus.PROCESSING_AUDIO) is False
+
+
 def test_job_stores_audio_filename(tmp_path: Path):
     store = JobStore(tmp_path / "jobs.db")
     store.initialize()

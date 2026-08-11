@@ -67,12 +67,24 @@ class TaskRunner:
                 status=JobStatus.COMPLETED,
                 video_filename=video_path.name,
                 cover_filename=cover_path.name if cover_path else None,
+                error_code=None,
+                error_message=None,
             )
         except ExtractorError as exc:
-            self._fail(job_id, exc.code, exc.user_message)
+            self.store.update(
+                job_id,
+                status=JobStatus.READY,
+                error_code=exc.code,
+                error_message=exc.user_message,
+            )
         except Exception:
             logger.exception("Unexpected error while downloading job %s", job_id)
-            self._fail(job_id, "INTERNAL_ERROR", "服务器处理失败，请稍后重试")
+            self.store.update(
+                job_id,
+                status=JobStatus.READY,
+                error_code="INTERNAL_ERROR",
+                error_message="视频下载失败，请稍后重试",
+            )
 
     def submit_audio(self, job_id: str, url: str) -> None:
         self.executor.submit(self._audio, job_id, url)
@@ -91,12 +103,15 @@ class TaskRunner:
                 job_id,
                 status=final_status,
                 audio_filename=audio_path.name,
+                audio_error=None,
             )
         except ExtractorError as exc:
-            self._fail(job_id, exc.code, exc.user_message)
+            self._restore_action(job_id, "audio_error", exc.user_message)
         except Exception:
             logger.exception("Unexpected error while downloading audio for job %s", job_id)
-            self._fail(job_id, "INTERNAL_ERROR", "音频提取失败，请稍后重试")
+            self._restore_action(
+                job_id, "audio_error", "音频提取失败，请稍后重试"
+            )
 
     def submit_transcription(self, job_id: str, url: str) -> None:
         self.executor.submit(self._transcribe, job_id, url)
@@ -138,14 +153,21 @@ class TaskRunner:
                     asdict(segment) for segment in result.segments
                 ],
                 srt_filename=srt_path.name,
+                transcription_error=None,
             )
         except TranscriptionError as exc:
-            self._fail(job_id, "TRANSCRIPTION_UNAVAILABLE", str(exc))
+            self._restore_action(job_id, "transcription_error", str(exc))
         except ExtractorError as exc:
-            self._fail(job_id, exc.code, exc.user_message)
+            self._restore_action(
+                job_id, "transcription_error", exc.user_message
+            )
         except Exception:
             logger.exception("Unexpected error while transcribing job %s", job_id)
-            self._fail(job_id, "INTERNAL_ERROR", "文案提取失败，请稍后重试")
+            self._restore_action(
+                job_id,
+                "transcription_error",
+                "文案提取失败，请稍后重试",
+            )
 
     def _obtain_audio(self, job_id: str, url: str, job_dir):
         current = self.store.get(job_id)
@@ -157,6 +179,15 @@ class TaskRunner:
             )
             return self.extractor.extract_local_audio(video_path, job_dir)
         return self.extractor.download_audio(url, job_dir)
+
+    def _restore_action(self, job_id: str, field: str, message: str) -> None:
+        current = self.store.get(job_id)
+        status = (
+            JobStatus.COMPLETED
+            if current and current.video_filename
+            else JobStatus.READY
+        )
+        self.store.update(job_id, status=status, **{field: message})
 
     def _fail(self, job_id: str, code: str, message: str) -> None:
         self.store.update(

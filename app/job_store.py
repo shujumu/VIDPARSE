@@ -179,7 +179,8 @@ class JobStore:
             cursor = connection.execute(
                 """
                 UPDATE jobs
-                SET status = ?, selected_quality = ?, updated_at = ?
+                SET status = ?, selected_quality = ?, error_code = NULL,
+                    error_message = NULL, updated_at = ?
                 WHERE id = ? AND status = ?
                 """,
                 (
@@ -253,6 +254,29 @@ class JobStore:
         with self._connect() as connection:
             cursor = connection.execute(
                 "DELETE FROM jobs WHERE id = ?", (job_id,)
+            )
+        return cursor.rowcount == 1
+
+    def claim_action(self, job_id: str, target_status: JobStatus) -> bool:
+        if target_status not in {
+            JobStatus.PROCESSING_AUDIO,
+            JobStatus.TRANSCRIBING,
+        }:
+            raise ValueError("不支持的操作状态")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE jobs SET status = ?, updated_at = ?
+                WHERE id = ? AND status IN (?, ?)
+                """,
+                (
+                    target_status.value,
+                    now,
+                    job_id,
+                    JobStatus.READY.value,
+                    JobStatus.COMPLETED.value,
+                ),
             )
         return cursor.rowcount == 1
 

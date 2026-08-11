@@ -64,6 +64,8 @@ def job_payload(job: JobRecord) -> dict[str, object]:
             if job.transcript_filename
             else None
         ),
+        "audio_error": job.audio_error,
+        "transcription_error": job.transcription_error,
     }
 
 
@@ -150,7 +152,9 @@ def create_app(
     @app.post("/api/jobs/{job_id}/audio", status_code=202)
     async def start_audio(job_id: str):
         job = get_processable_job(job_id)
-        store.update(job_id, status=JobStatus.PROCESSING_AUDIO)
+        if not store.claim_action(job_id, JobStatus.PROCESSING_AUDIO):
+            raise HTTPException(status_code=409, detail="音频任务已经开始")
+        store.update(job_id, audio_error=None)
         runner.submit_audio(job_id, job.source_url)
         current = store.get(job_id)
         assert current is not None
@@ -159,7 +163,9 @@ def create_app(
     @app.post("/api/jobs/{job_id}/transcribe", status_code=202)
     async def start_transcription(job_id: str):
         job = get_processable_job(job_id)
-        store.update(job_id, status=JobStatus.TRANSCRIBING)
+        if not store.claim_action(job_id, JobStatus.TRANSCRIBING):
+            raise HTTPException(status_code=409, detail="文案任务已经开始")
+        store.update(job_id, transcription_error=None)
         runner.submit_transcription(job_id, job.source_url)
         current = store.get(job_id)
         assert current is not None

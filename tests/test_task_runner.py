@@ -5,7 +5,11 @@ from app.extractor import ExtractorError
 from app.job_store import JobStore
 from app.storage import Storage
 from app.task_runner import TaskRunner
-from app.transcription import TranscriptionResult, TranscriptSegment
+from app.transcription import (
+    TranscriptionError,
+    TranscriptionResult,
+    TranscriptSegment,
+)
 
 
 class ImmediateExecutor:
@@ -45,6 +49,14 @@ class SuccessfulExtractor:
 class FailingExtractor(SuccessfulExtractor):
     def probe(self, _parsed):
         raise ExtractorError("LOGIN_REQUIRED", "该资源需要登录")
+
+
+class FailingActionExtractor(SuccessfulExtractor):
+    def download(self, _url, _job_dir, quality="best"):
+        raise ExtractorError("DOWNLOAD_FAILED", "视频下载失败")
+
+    def download_audio(self, _url, _job_dir):
+        raise ExtractorError("AUDIO_FAILED", "音频提取失败")
 
 
 def make_runner(tmp_path: Path, extractor):
@@ -164,3 +176,73 @@ def test_failed_task_keeps_user_facing_error(tmp_path: Path):
     assert job.status is JobStatus.FAILED
     assert job.error_code == "LOGIN_REQUIRED"
     assert job.error_message == "该资源需要登录"
+
+
+def test_video_download_failure_restores_ready_state(tmp_path: Path):
+    runner, store = make_runner(tmp_path, FailingActionExtractor())
+    parsed = ParsedInput("https://b23.tv/abc", Platform.BILIBILI)
+    store.create("job-1", parsed.url, parsed.platform)
+    store.update("job-1", status=JobStatus.READY, title="标题")
+    assert store.claim_download("job-1", "720") is True
+
+    runner.submit_download("job-1", parsed.url, "720")
+
+    job = store.get("job-1")
+    assert job is not None
+    assert job.status is JobStatus.READY
+    assert job.title == "标题"
+    assert job.error_message == "视频下载失败"
+
+
+def test_audio_failure_preserves_job_and_retry_clears_error(tmp_path: Path):
+    extractor = FailingActionExtractor()
+    runner, store = make_runner(tmp_path, extractor)
+    parsed = ParsedInput("https://b23.tv/abc", Platform.BILIBILI)
+    store.create("job-1", parsed.url, parsed.platform)
+    store.update("job-1", status=JobStatus.READY, title="标题")
+
+    runner.submit_audio("job-1", parsed.url)
+
+    failed = store.get("job-1")
+    assert failed is not None
+    assert failed.status is JobStatus.READY
+    assert failed.title == "标题"
+    assert failed.audio_error == "音频提取失败"
+
+    runner.extractor = SuccessfulExtractor()
+    runner.submit_audio("job-1", parsed.url)
+
+    retried = store.get("job-1")
+    assert retried is not None
+    assert retried.audio_filename == "audio.m4a"
+    assert retried.audio_error is None
+
+
+def test_transcription_failure_preserves_existing_audio(tmp_path: Path):
+    runner, store = make_runner(tmp_path, SuccessfulExtractor())
+    runner.transcriber = type(
+        "Transcriber",
+        (),
+        {
+            "transcribe": lambda _self, _path: (_ for _ in ()).throw(
+                TranscriptionError("模型暂不可用")
+            )
+        },
+    )()
+    parsed = ParsedInput("https://b23.tv/abc", Platform.BILIBILI)
+    store.create("job-1", parsed.url, parsed.platform)
+    job_dir = runner.storage.create_job_dir("job-1")
+    (job_dir / "audio.m4a").write_bytes(b"audio")
+    store.update(
+        "job-1",
+        status=JobStatus.READY,
+        audio_filename="audio.m4a",
+    )
+
+    runner.submit_transcription("job-1", parsed.url)
+
+    job = store.get("job-1")
+    assert job is not None
+    assert job.status is JobStatus.READY
+    assert job.audio_filename == "audio.m4a"
+    assert job.transcription_error == "模型暂不可用"
