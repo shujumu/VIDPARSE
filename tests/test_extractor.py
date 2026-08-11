@@ -70,11 +70,20 @@ def test_download_writes_video_with_task_scoped_name(tmp_path: Path):
 
 def test_download_audio_writes_audio_with_task_scoped_name(tmp_path: Path):
     info = {"title": "示例", "formats": []}
-    extractor = YtDlpExtractor(ydl_factory=lambda options: FakeYdl(options, info))
+    captured = {}
+
+    def factory(options):
+        captured.update(options)
+        return FakeYdl(options, info)
+
+    extractor = YtDlpExtractor(ydl_factory=factory)
 
     path = extractor.download_audio("https://b23.tv/abc", tmp_path)
 
     assert path == tmp_path / "audio.m4a"
+    assert captured["postprocessors"] == [
+        {"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}
+    ]
 
 
 def test_probe_passes_explicit_cookie_file(tmp_path: Path):

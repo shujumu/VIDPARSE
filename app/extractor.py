@@ -126,6 +126,9 @@ class YtDlpExtractor:
             "format": "ba/b",
             "paths": {"home": str(job_dir)},
             "outtmpl": {"default": "audio.%(ext)s"},
+            "postprocessors": [
+                {"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}
+            ],
             "overwrites": True,
         }
         try:
