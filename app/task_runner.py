@@ -5,6 +5,7 @@ from app.domain import JobStatus, ParsedInput
 from app.extractor import ExtractorError, YtDlpExtractor
 from app.job_store import JobStore
 from app.storage import Storage
+from app.transcription import TranscriptionError, WhisperTranscriber
 
 
 logger = logging.getLogger(__name__)
@@ -17,11 +18,13 @@ class TaskRunner:
         storage: Storage,
         extractor: YtDlpExtractor,
         executor: Executor,
+        transcriber: WhisperTranscriber | None = None,
     ):
         self.store = store
         self.storage = storage
         self.extractor = extractor
         self.executor = executor
+        self.transcriber = transcriber
 
     def submit_probe(self, job_id: str, parsed: ParsedInput) -> None:
         self.executor.submit(self._probe, job_id, parsed)
@@ -35,6 +38,8 @@ class TaskRunner:
                 title=metadata.title,
                 author=metadata.author,
                 duration=metadata.duration,
+                description=metadata.description,
+                tags=metadata.tags,
                 qualities=metadata.qualities,
                 status=JobStatus.READY,
             )
@@ -63,6 +68,71 @@ class TaskRunner:
         except Exception:
             logger.exception("Unexpected error while downloading job %s", job_id)
             self._fail(job_id, "INTERNAL_ERROR", "服务器处理失败，请稍后重试")
+
+    def submit_audio(self, job_id: str, url: str) -> None:
+        self.executor.submit(self._audio, job_id, url)
+
+    def _audio(self, job_id: str, url: str) -> None:
+        try:
+            job_dir = self.storage.create_job_dir(job_id)
+            audio_path = self.extractor.download_audio(url, job_dir)
+            current = self.store.get(job_id)
+            final_status = (
+                JobStatus.COMPLETED
+                if current and current.video_filename
+                else JobStatus.READY
+            )
+            self.store.update(
+                job_id,
+                status=final_status,
+                audio_filename=audio_path.name,
+            )
+        except ExtractorError as exc:
+            self._fail(job_id, exc.code, exc.user_message)
+        except Exception:
+            logger.exception("Unexpected error while downloading audio for job %s", job_id)
+            self._fail(job_id, "INTERNAL_ERROR", "音频提取失败，请稍后重试")
+
+    def submit_transcription(self, job_id: str, url: str) -> None:
+        self.executor.submit(self._transcribe, job_id, url)
+
+    def _transcribe(self, job_id: str, url: str) -> None:
+        try:
+            if self.transcriber is None:
+                raise TranscriptionError("语音识别服务尚未配置")
+            job_dir = self.storage.create_job_dir(job_id)
+            current = self.store.get(job_id)
+            if current and current.audio_filename:
+                audio_path = self.storage.resolve_artifact(
+                    job_id, current.audio_filename
+                )
+            else:
+                audio_path = self.extractor.download_audio(url, job_dir)
+            transcript = self.transcriber.transcribe(audio_path)
+            transcript_path = job_dir / "transcript.txt"
+            transcript_path.write_text(
+                transcript, encoding="utf-8", newline="\n"
+            )
+            current = self.store.get(job_id)
+            final_status = (
+                JobStatus.COMPLETED
+                if current and current.video_filename
+                else JobStatus.READY
+            )
+            self.store.update(
+                job_id,
+                status=final_status,
+                audio_filename=audio_path.name,
+                transcript=transcript,
+                transcript_filename=transcript_path.name,
+            )
+        except TranscriptionError as exc:
+            self._fail(job_id, "TRANSCRIPTION_UNAVAILABLE", str(exc))
+        except ExtractorError as exc:
+            self._fail(job_id, exc.code, exc.user_message)
+        except Exception:
+            logger.exception("Unexpected error while transcribing job %s", job_id)
+            self._fail(job_id, "INTERNAL_ERROR", "文案提取失败，请稍后重试")
 
     def _fail(self, job_id: str, code: str, message: str) -> None:
         self.store.update(

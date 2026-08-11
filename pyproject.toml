@@ -20,6 +20,9 @@ dev = [
   "pytest>=8.3,<9",
   "pytest-asyncio>=0.25,<2",
 ]
+transcription = [
+  "faster-whisper>=1.1,<2",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -32,3 +35,6 @@ filterwarnings = [
 [tool.setuptools.package-data]
 app = ["templates/*.html", "static/*.css", "static/*.js"]
 
+[tool.setuptools.packages.find]
+include = ["app*"]
+exclude = ["data*", "output*", "tests*"]

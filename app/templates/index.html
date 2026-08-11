@@ -60,6 +60,8 @@
           <dl>
             <div><dt>作者</dt><dd id="video-author">-</dd></div>
             <div><dt>时长</dt><dd id="video-duration">-</dd></div>
+            <div><dt>简介</dt><dd id="video-description">-</dd></div>
+            <div><dt>标签</dt><dd id="video-tags">-</dd></div>
             <div id="quality-row">
               <dt>清晰度</dt>
               <dd>
@@ -72,6 +74,14 @@
             <button id="quality-download" type="button" hidden>下载所选画质</button>
             <a id="video-download" class="primary-action" download hidden>下载视频</a>
             <a id="cover-download" class="secondary-action" download hidden>下载封面</a>
+            <button id="audio-extract" class="secondary-button" type="button" hidden>提取音频</button>
+            <a id="audio-download" class="secondary-action" download hidden>下载音频</a>
+            <button id="transcribe-button" class="secondary-button" type="button" hidden>提取语音文案</button>
+          </div>
+          <div id="transcript-panel" class="transcript-panel" hidden>
+            <label for="transcript-output">语音文案</label>
+            <textarea id="transcript-output" rows="10" readonly></textarea>
+            <a id="transcript-download" class="secondary-action" download>下载 TXT</a>
           </div>
         </div>
       </div>

@@ -18,6 +18,12 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
+需要本地语音转文字时，安装可选依赖：
+
+```powershell
+.venv\Scripts\python.exe -m pip install -e ".[dev,transcription]"
+```
+
 FFmpeg 不在 `PATH` 时，可指定可执行文件或 `bin` 目录：
 
 ```powershell
@@ -38,6 +44,7 @@ $env:APP_FFMPEG_PATH = "C:\ffmpeg\bin"
 2. 解析完成后，在页面列出的可用清晰度中选择一项。
 3. 点击“下载所选画质”，等待视频处理完成。
 4. 处理完成后可在线预览，或下载视频和封面。
+5. 也可单独提取音频，或将视频语音识别为可复制、可下载的 TXT 文案。
 
 本地上传的视频不需要选择清晰度，可直接预览和下载。
 
@@ -49,6 +56,10 @@ $env:APP_FFMPEG_PATH = "C:\ffmpeg\bin"
 - `APP_MAX_UPLOAD_BYTES`：本地上传大小上限，默认 `524288000`
 - `APP_FFMPEG_PATH`：FFmpeg 可执行文件或目录
 - `APP_COOKIES_FILE`：用户自行导出的 Netscape Cookie 文件；抖音要求新鲜 Cookie 时使用
+- `APP_WHISPER_MODEL_DIR`：语音识别模型目录，默认 `D:\AI_Models\faster-whisper`
+- `APP_WHISPER_MODEL_NAME`：语音识别模型，默认 `large-v3-turbo`
+
+首次提取语音文案时会自动下载模型到 D 盘，文件约数 GB。RTX 4060 可使用 GPU 加速；如果本机缺少兼容的 CUDA/cuDNN 运行库，语音识别会失败，但不会影响视频和音频下载。
 
 ## 测试
 

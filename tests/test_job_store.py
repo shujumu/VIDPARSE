@@ -42,6 +42,18 @@ def test_claim_download_only_succeeds_once(tmp_path: Path):
     assert job.selected_quality == "720"
 
 
+def test_job_stores_audio_filename(tmp_path: Path):
+    store = JobStore(tmp_path / "jobs.db")
+    store.initialize()
+    store.create("job-1", "https://b23.tv/abc", Platform.BILIBILI)
+
+    store.update("job-1", audio_filename="audio.m4a")
+
+    job = store.get("job-1")
+    assert job is not None
+    assert job.audio_filename == "audio.m4a"
+
+
 def test_initialize_migrates_database_without_selected_quality(tmp_path: Path):
     db_path = tmp_path / "jobs.db"
     with sqlite3.connect(db_path) as connection:

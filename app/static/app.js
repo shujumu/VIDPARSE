@@ -15,6 +15,12 @@ const selectedQuality = document.querySelector("#selected-quality");
 const qualityDownload = document.querySelector("#quality-download");
 const videoDownload = document.querySelector("#video-download");
 const coverDownload = document.querySelector("#cover-download");
+const audioExtract = document.querySelector("#audio-extract");
+const audioDownload = document.querySelector("#audio-download");
+const transcribeButton = document.querySelector("#transcribe-button");
+const transcriptPanel = document.querySelector("#transcript-panel");
+const transcriptOutput = document.querySelector("#transcript-output");
+const transcriptDownload = document.querySelector("#transcript-download");
 
 let currentJobId = null;
 
@@ -22,6 +28,8 @@ const states = {
   queued: [10, "任务已创建"],
   parsing: [30, "正在解析视频信息"],
   downloading: [65, "正在下载可用媒体"],
+  processing_audio: [70, "正在提取音频"],
+  transcribing: [80, "正在识别语音文案"],
   merging: [85, "正在合并音视频"],
 };
 
@@ -46,6 +54,21 @@ function renderMetadata(job) {
   document.querySelector("#video-duration").textContent = job.duration
     ? `${Math.round(job.duration)} 秒`
     : "-";
+  document.querySelector("#video-description").textContent = job.description || "-";
+  document.querySelector("#video-tags").textContent = job.tags?.length
+    ? job.tags.join(" · ")
+    : "-";
+}
+
+function renderAuxiliaryActions(job) {
+  const supportsExtraction = job.platform !== "upload";
+  audioExtract.hidden = !supportsExtraction || Boolean(job.audio_url);
+  audioDownload.hidden = !job.audio_url;
+  if (job.audio_url) audioDownload.href = job.audio_url;
+  transcribeButton.hidden = !supportsExtraction;
+  transcriptPanel.hidden = !job.transcript;
+  transcriptOutput.value = job.transcript || "";
+  if (job.transcript_url) transcriptDownload.href = job.transcript_url;
 }
 
 function renderQualityOptions(job) {
@@ -81,6 +104,7 @@ function showReady(job) {
   coverDownload.hidden = true;
   renderMetadata(job);
   renderQualityOptions(job);
+  renderAuxiliaryActions(job);
   setBusy(false);
 }
 
@@ -109,6 +133,7 @@ function showCompleted(job) {
   videoDownload.href = job.video_url;
   coverDownload.hidden = !job.cover_url;
   if (job.cover_url) coverDownload.href = job.cover_url;
+  renderAuxiliaryActions(job);
   setBusy(false);
 }
 
@@ -144,6 +169,27 @@ async function startSelectedDownload() {
     await poll(currentJobId);
   } catch (_error) {
     showQualityError("无法连接服务器，请稍后重试");
+  }
+}
+
+async function startJobAction(path, progressValue, label) {
+  if (!currentJobId) return showError("请先解析视频链接");
+  audioExtract.disabled = true;
+  transcribeButton.disabled = true;
+  errorPanel.hidden = true;
+  statusPanel.hidden = false;
+  progress.value = progressValue;
+  statusText.textContent = label;
+  try {
+    const response = await fetch(`/api/jobs/${currentJobId}/${path}`, {method: "POST"});
+    const payload = await response.json();
+    if (!response.ok) return showError(payload.detail || "任务无法开始");
+    await poll(currentJobId);
+  } catch (_error) {
+    showError("无法连接服务器，请稍后重试");
+  } finally {
+    audioExtract.disabled = false;
+    transcribeButton.disabled = false;
   }
 }
 
@@ -209,3 +255,5 @@ uploadButton.addEventListener("click", async () => {
 });
 
 qualityDownload.addEventListener("click", startSelectedDownload);
+audioExtract.addEventListener("click", () => startJobAction("audio", 70, "正在提取音频"));
+transcribeButton.addEventListener("click", () => startJobAction("transcribe", 80, "正在识别语音文案"));

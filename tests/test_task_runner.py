@@ -17,7 +17,7 @@ class SuccessfulExtractor:
         self.downloaded_quality = None
 
     def probe(self, _parsed):
-        return MediaMetadata("标题", "作者", 10, None, [1080, 720])
+        return MediaMetadata("标题", "作者", 10, None, [1080, 720], "简介", ["标签"])
 
     def download(self, _url, job_dir, quality="best"):
         self.downloaded_quality = quality
@@ -27,6 +27,11 @@ class SuccessfulExtractor:
 
     def find_cover(self, _job_dir):
         return None
+
+    def download_audio(self, _url, job_dir):
+        path = job_dir / "audio.m4a"
+        path.write_bytes(b"audio")
+        return path
 
 
 class FailingExtractor(SuccessfulExtractor):
@@ -73,6 +78,26 @@ def test_download_task_uses_selected_quality(tmp_path: Path):
     assert job.status is JobStatus.COMPLETED
     assert job.video_filename == "video.mp4"
     assert extractor.downloaded_quality == "720"
+
+
+def test_audio_and_transcription_tasks_complete_product_loop(tmp_path: Path):
+    extractor = SuccessfulExtractor()
+    runner, store = make_runner(tmp_path, extractor)
+    runner.transcriber = type(
+        "Transcriber", (), {"transcribe": lambda _self, _path: "识别文案"}
+    )()
+    parsed = ParsedInput("https://b23.tv/abc", Platform.BILIBILI)
+    store.create("job-1", parsed.url, parsed.platform)
+    store.update("job-1", status=JobStatus.READY)
+
+    runner.submit_audio("job-1", parsed.url)
+    runner.submit_transcription("job-1", parsed.url)
+
+    job = store.get("job-1")
+    assert job is not None
+    assert job.audio_filename == "audio.m4a"
+    assert job.transcript == "识别文案"
+    assert job.transcript_filename == "transcript.txt"
 
 
 def test_failed_task_keeps_user_facing_error(tmp_path: Path):

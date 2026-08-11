@@ -83,6 +83,12 @@ class YtDlpExtractor:
             duration=info.get("duration"),
             thumbnail_url=info.get("thumbnail"),
             qualities=qualities,
+            description=info.get("description"),
+            tags=[
+                value
+                for item in info.get("tags") or []
+                if (value := item.get("title") if isinstance(item, dict) else str(item))
+            ],
         )
 
     def download(self, url: str, job_dir: Path, quality: str = "best") -> Path:
@@ -113,6 +119,32 @@ class YtDlpExtractor:
         if video is None:
             raise ExtractorError("OUTPUT_MISSING", "下载完成但未找到可播放文件")
         return video
+
+    def download_audio(self, url: str, job_dir: Path) -> Path:
+        options = {
+            **self._base_options(),
+            "format": "ba/b",
+            "paths": {"home": str(job_dir)},
+            "outtmpl": {"default": "audio.%(ext)s"},
+            "overwrites": True,
+        }
+        try:
+            with self.ydl_factory(options) as ydl:
+                ydl.extract_info(url, download=True)
+        except DownloadError as exc:
+            raise ExtractorError.from_message(str(exc)) from exc
+
+        audio = next(
+            (
+                path
+                for path in sorted(job_dir.glob("audio.*"))
+                if path.suffix.lower() in {".m4a", ".mp3", ".webm", ".opus"}
+            ),
+            None,
+        )
+        if audio is None:
+            raise ExtractorError("OUTPUT_MISSING", "下载完成但未找到音频文件")
+        return audio
 
     @staticmethod
     def find_cover(job_dir: Path) -> Path | None:

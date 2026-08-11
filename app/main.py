@@ -16,6 +16,7 @@ from app.extractor import YtDlpExtractor
 from app.job_store import JobRecord, JobStore
 from app.storage import Storage
 from app.task_runner import TaskRunner
+from app.transcription import WhisperTranscriber
 from app.url_parser import InputError, parse_input
 
 
@@ -48,12 +49,21 @@ def job_payload(job: JobRecord) -> dict[str, object]:
         "title": job.title,
         "author": job.author,
         "duration": job.duration,
+        "description": job.description,
+        "tags": job.tags,
         "qualities": job.qualities,
         "selected_quality": job.selected_quality,
         "error_code": job.error_code,
         "error_message": job.error_message,
         "video_url": f"/api/jobs/{job.id}/video" if job.video_filename else None,
+        "audio_url": f"/api/jobs/{job.id}/audio" if job.audio_filename else None,
         "cover_url": f"/api/jobs/{job.id}/cover" if job.cover_filename else None,
+        "transcript": job.transcript,
+        "transcript_url": (
+            f"/api/jobs/{job.id}/transcript"
+            if job.transcript_filename
+            else None
+        ),
     }
 
 
@@ -65,12 +75,15 @@ def create_app(
     storage = Storage(settings.artifacts_dir)
     ffmpeg_path = find_ffmpeg(settings.ffmpeg_path)
     extractor = YtDlpExtractor(ffmpeg_path, settings.cookies_file)
+    transcriber = WhisperTranscriber(
+        settings.whisper_model_dir, settings.whisper_model_name
+    )
     executor = (
         InlineExecutor()
         if run_jobs_inline
         else ThreadPoolExecutor(max_workers=settings.max_workers)
     )
-    runner = TaskRunner(store, storage, extractor, executor)
+    runner = TaskRunner(store, storage, extractor, executor, transcriber)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -126,6 +139,32 @@ def create_app(
         assert current is not None
         return job_payload(current)
 
+    def get_processable_job(job_id: str) -> JobRecord:
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        if job.status not in {JobStatus.READY, JobStatus.COMPLETED}:
+            raise HTTPException(status_code=409, detail="任务当前不能处理")
+        return job
+
+    @app.post("/api/jobs/{job_id}/audio", status_code=202)
+    async def start_audio(job_id: str):
+        job = get_processable_job(job_id)
+        store.update(job_id, status=JobStatus.PROCESSING_AUDIO)
+        runner.submit_audio(job_id, job.source_url)
+        current = store.get(job_id)
+        assert current is not None
+        return job_payload(current)
+
+    @app.post("/api/jobs/{job_id}/transcribe", status_code=202)
+    async def start_transcription(job_id: str):
+        job = get_processable_job(job_id)
+        store.update(job_id, status=JobStatus.TRANSCRIBING)
+        runner.submit_transcription(job_id, job.source_url)
+        current = store.get(job_id)
+        assert current is not None
+        return job_payload(current)
+
     @app.post("/api/uploads", status_code=201)
     async def upload_video(file: UploadFile):
         original_name = file.filename or "upload.mp4"
@@ -174,7 +213,12 @@ def create_app(
         job = store.get(job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="任务不存在")
-        filename = job.video_filename if kind == "video" else job.cover_filename
+        filename = {
+            "video": job.video_filename,
+            "audio": job.audio_filename,
+            "cover": job.cover_filename,
+            "transcript": job.transcript_filename,
+        }.get(kind)
         if not filename:
             raise HTTPException(status_code=404, detail="文件不存在")
         try:
@@ -196,6 +240,14 @@ def create_app(
     @app.get("/api/jobs/{job_id}/cover")
     async def download_cover(job_id: str):
         return artifact_response(job_id, "cover")
+
+    @app.get("/api/jobs/{job_id}/audio")
+    async def download_audio(job_id: str):
+        return artifact_response(job_id, "audio")
+
+    @app.get("/api/jobs/{job_id}/transcript")
+    async def download_transcript(job_id: str):
+        return artifact_response(job_id, "transcript")
 
     return app
 

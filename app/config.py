@@ -12,6 +12,8 @@ class Settings:
     max_upload_bytes: int = 500 * 1024 * 1024
     ffmpeg_path: str | None = None
     cookies_file: Path | None = None
+    whisper_model_dir: Path = Path(r"D:\AI_Models\faster-whisper")
+    whisper_model_name: str = "large-v3-turbo"
 
     @property
     def db_path(self) -> Path:
@@ -35,6 +37,15 @@ class Settings:
                 Path(os.environ["APP_COOKIES_FILE"]).resolve()
                 if os.getenv("APP_COOKIES_FILE")
                 else None
+            ),
+            whisper_model_dir=Path(
+                os.getenv(
+                    "APP_WHISPER_MODEL_DIR",
+                    r"D:\AI_Models\faster-whisper",
+                )
+            ).resolve(),
+            whisper_model_name=os.getenv(
+                "APP_WHISPER_MODEL_NAME", "large-v3-turbo"
             ),
         )
 

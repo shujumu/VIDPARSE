@@ -313,6 +313,22 @@ dd {
   margin-top: 22px;
 }
 
+.transcript-panel {
+  margin-top: 20px;
+}
+
+.transcript-panel label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.transcript-panel textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.65;
+}
+
 footer {
   padding: 20px 16px 32px;
   color: #66736d;

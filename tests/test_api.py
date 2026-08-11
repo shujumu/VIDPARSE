@@ -18,6 +18,8 @@ def make_selectable_app(tmp_path: Path, qualities: list[int]):
             "author": "作者",
             "duration": 3,
             "qualities": qualities,
+            "description": "示例简介",
+            "tags": ["示例标签"],
         },
     )()
 
@@ -28,6 +30,12 @@ def make_selectable_app(tmp_path: Path, qualities: list[int]):
         return path
 
     app.state.runner.extractor.download = fake_download
+    def fake_audio(_url, job_dir):
+        path = job_dir / "audio.m4a"
+        path.write_bytes(b"audio")
+        return path
+
+    app.state.runner.extractor.download_audio = fake_audio
     app.state.runner.extractor.find_cover = lambda _job_dir: None
     return app, selected
 
@@ -104,6 +112,42 @@ def test_platform_default_quality_uses_best(tmp_path: Path):
     assert selected == ["best"]
 
 
+def test_job_exposes_metadata_and_audio_download(tmp_path: Path):
+    app, _selected = make_selectable_app(tmp_path, [720])
+    with TestClient(app) as client:
+        job = client.post(
+            "/api/jobs", json={"input_text": "https://b23.tv/abc"}
+        ).json()
+
+        assert job["description"] == "示例简介"
+        assert job["tags"] == ["示例标签"]
+
+        response = client.post(f"/api/jobs/{job['id']}/audio")
+        payload = response.json()
+
+        assert response.status_code == 202
+        assert payload["audio_url"]
+        assert client.get(payload["audio_url"]).content == b"audio"
+
+
+def test_job_transcribes_audio_and_exposes_text_download(tmp_path: Path):
+    app, _selected = make_selectable_app(tmp_path, [720])
+    app.state.runner.transcriber = type(
+        "Transcriber", (), {"transcribe": lambda _self, _path: "第一句。\n第二句。"}
+    )()
+
+    with TestClient(app) as client:
+        job = client.post(
+            "/api/jobs", json={"input_text": "https://b23.tv/abc"}
+        ).json()
+        response = client.post(f"/api/jobs/{job['id']}/transcribe")
+        payload = response.json()
+
+        assert response.status_code == 202
+        assert payload["transcript"] == "第一句。\n第二句。"
+        assert client.get(payload["transcript_url"]).text == "第一句。\n第二句。"
+
+
 def test_rejects_unsupported_link(tmp_path: Path):
     app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
     with TestClient(app) as client:
@@ -159,5 +203,8 @@ def test_homepage_contains_tool_controls(tmp_path: Path):
     assert 'id="result-panel"' in response.text
     assert 'id="quality-options"' in response.text
     assert 'id="quality-download"' in response.text
+    assert 'id="audio-download"' in response.text
+    assert 'id="transcribe-button"' in response.text
+    assert 'id="transcript-output"' in response.text
     assert "下载所选画质" in response.text
     assert '<link rel="icon" href="data:,">' in response.text

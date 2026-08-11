@@ -16,9 +16,14 @@ class JobRecord:
     title: str | None
     author: str | None
     duration: float | None
+    description: str | None
+    tags: list[str]
     qualities: list[int]
     selected_quality: str | None
     video_filename: str | None
+    audio_filename: str | None
+    transcript: str | None
+    transcript_filename: str | None
     cover_filename: str | None
     error_code: str | None
     error_message: str | None
@@ -32,9 +37,14 @@ class JobStore:
         "title",
         "author",
         "duration",
+        "description",
+        "tags",
         "qualities",
         "selected_quality",
         "video_filename",
+        "audio_filename",
+        "transcript",
+        "transcript_filename",
         "cover_filename",
         "error_code",
         "error_message",
@@ -61,9 +71,14 @@ class JobStore:
                     title TEXT,
                     author TEXT,
                     duration REAL,
+                    description TEXT,
+                    tags TEXT NOT NULL DEFAULT '[]',
                     qualities TEXT NOT NULL DEFAULT '[]',
                     selected_quality TEXT,
                     video_filename TEXT,
+                    audio_filename TEXT,
+                    transcript TEXT,
+                    transcript_filename TEXT,
                     cover_filename TEXT,
                     error_code TEXT,
                     error_message TEXT,
@@ -80,6 +95,20 @@ class JobStore:
                 connection.execute(
                     "ALTER TABLE jobs ADD COLUMN selected_quality TEXT"
                 )
+            if "audio_filename" not in columns:
+                connection.execute(
+                    "ALTER TABLE jobs ADD COLUMN audio_filename TEXT"
+                )
+            for name, definition in (
+                ("description", "TEXT"),
+                ("tags", "TEXT NOT NULL DEFAULT '[]'"),
+                ("transcript", "TEXT"),
+                ("transcript_filename", "TEXT"),
+            ):
+                if name not in columns:
+                    connection.execute(
+                        f"ALTER TABLE jobs ADD COLUMN {name} {definition}"
+                    )
 
     def create(self, job_id: str, source_url: str, platform: Platform) -> JobRecord:
         now = datetime.now(timezone.utc).isoformat()
@@ -113,6 +142,8 @@ class JobStore:
             fields["status"] = fields["status"].value
         if "qualities" in fields:
             fields["qualities"] = json.dumps(fields["qualities"])
+        if "tags" in fields:
+            fields["tags"] = json.dumps(fields["tags"], ensure_ascii=False)
         fields["updated_at"] = datetime.now(timezone.utc).isoformat()
         assignments = ", ".join(f"{name} = ?" for name in fields)
         values = [*fields.values(), job_id]
@@ -156,9 +187,14 @@ class JobStore:
             title=row["title"],
             author=row["author"],
             duration=row["duration"],
+            description=row["description"],
+            tags=json.loads(row["tags"]),
             qualities=json.loads(row["qualities"]),
             selected_quality=row["selected_quality"],
             video_filename=row["video_filename"],
+            audio_filename=row["audio_filename"],
+            transcript=row["transcript"],
+            transcript_filename=row["transcript_filename"],
             cover_filename=row["cover_filename"],
             error_code=row["error_code"],
             error_message=row["error_message"],

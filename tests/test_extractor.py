@@ -19,7 +19,9 @@ class FakeYdl:
 
     def extract_info(self, _url, download):
         if download:
-            output = Path(self.options["paths"]["home"]) / "video.mp4"
+            prefix = "audio" if self.options["outtmpl"]["default"].startswith("audio") else "video"
+            suffix = ".m4a" if prefix == "audio" else ".mp4"
+            output = Path(self.options["paths"]["home"]) / f"{prefix}{suffix}"
             output.write_bytes(b"video")
         return self.info
 
@@ -35,6 +37,8 @@ def test_probe_maps_metadata_and_unique_qualities():
         "uploader": "作者",
         "duration": 12.5,
         "thumbnail": "https://i.example/cover.jpg",
+        "description": "这是视频简介",
+        "tags": [{"title": "教程"}, {"title": "工具"}],
         "formats": [
             {"vcodec": "avc1", "height": 720},
             {"vcodec": "avc1", "height": 1080},
@@ -50,6 +54,8 @@ def test_probe_maps_metadata_and_unique_qualities():
 
     assert metadata.title == "示例"
     assert metadata.author == "作者"
+    assert metadata.description == "这是视频简介"
+    assert metadata.tags == ["教程", "工具"]
     assert metadata.qualities == [1080, 720]
 
 
@@ -60,6 +66,15 @@ def test_download_writes_video_with_task_scoped_name(tmp_path: Path):
     path = extractor.download("https://b23.tv/abc", tmp_path)
 
     assert path == tmp_path / "video.mp4"
+
+
+def test_download_audio_writes_audio_with_task_scoped_name(tmp_path: Path):
+    info = {"title": "示例", "formats": []}
+    extractor = YtDlpExtractor(ydl_factory=lambda options: FakeYdl(options, info))
+
+    path = extractor.download_audio("https://b23.tv/abc", tmp_path)
+
+    assert path == tmp_path / "audio.m4a"
 
 
 def test_probe_passes_explicit_cookie_file(tmp_path: Path):
