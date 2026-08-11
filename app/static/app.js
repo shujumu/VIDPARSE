@@ -21,6 +21,12 @@ const transcribeButton = document.querySelector("#transcribe-button");
 const transcriptPanel = document.querySelector("#transcript-panel");
 const transcriptOutput = document.querySelector("#transcript-output");
 const transcriptDownload = document.querySelector("#transcript-download");
+const srtDownload = document.querySelector("#srt-download");
+const copyTranscript = document.querySelector("#copy-transcript");
+const deleteJob = document.querySelector("#delete-job");
+const audioError = document.querySelector("#audio-error");
+const transcriptionError = document.querySelector("#transcription-error");
+const historyList = document.querySelector("#history-list");
 
 let currentJobId = null;
 
@@ -61,14 +67,22 @@ function renderMetadata(job) {
 }
 
 function renderAuxiliaryActions(job) {
-  const supportsExtraction = job.platform !== "upload";
-  audioExtract.hidden = !supportsExtraction || Boolean(job.audio_url);
+  const canProcess = ["ready", "completed"].includes(job.status);
+  audioExtract.hidden = !canProcess || Boolean(job.audio_url);
+  audioExtract.textContent = job.audio_error ? "重试提取音频" : "提取音频";
   audioDownload.hidden = !job.audio_url;
   if (job.audio_url) audioDownload.href = job.audio_url;
-  transcribeButton.hidden = !supportsExtraction;
+  transcribeButton.hidden = !canProcess || (Boolean(job.transcript) && !job.transcription_error);
+  transcribeButton.textContent = job.transcription_error ? "重试提取文案" : "提取语音文案";
+  audioError.hidden = !job.audio_error;
+  audioError.textContent = job.audio_error || "";
+  transcriptionError.hidden = !job.transcription_error;
+  transcriptionError.textContent = job.transcription_error || "";
   transcriptPanel.hidden = !job.transcript;
   transcriptOutput.value = job.transcript || "";
   if (job.transcript_url) transcriptDownload.href = job.transcript_url;
+  srtDownload.hidden = !job.srt_url;
+  if (job.srt_url) srtDownload.href = job.srt_url;
 }
 
 function renderQualityOptions(job) {
@@ -109,6 +123,7 @@ function showReady(job) {
 }
 
 function showCompleted(job) {
+  currentJobId = job.id;
   statusPanel.hidden = true;
   errorPanel.hidden = true;
   resultPanel.hidden = false;
@@ -135,6 +150,13 @@ function showCompleted(job) {
   if (job.cover_url) coverDownload.href = job.cover_url;
   renderAuxiliaryActions(job);
   setBusy(false);
+}
+
+function showActionError(message) {
+  statusPanel.hidden = true;
+  errorPanel.hidden = false;
+  resultPanel.hidden = false;
+  document.querySelector("#error-text").textContent = message;
 }
 
 function showQualityError(message) {
@@ -183,10 +205,10 @@ async function startJobAction(path, progressValue, label) {
   try {
     const response = await fetch(`/api/jobs/${currentJobId}/${path}`, {method: "POST"});
     const payload = await response.json();
-    if (!response.ok) return showError(payload.detail || "任务无法开始");
+    if (!response.ok) return showActionError(payload.detail || "任务无法开始");
     await poll(currentJobId);
   } catch (_error) {
-    showError("无法连接服务器，请稍后重试");
+    showActionError("无法连接服务器，请稍后重试");
   } finally {
     audioExtract.disabled = false;
     transcribeButton.disabled = false;
@@ -198,8 +220,14 @@ async function poll(jobId) {
     const response = await fetch(`/api/jobs/${jobId}`);
     if (!response.ok) return showError("任务状态读取失败");
     const job = await response.json();
-    if (job.status === "ready") return showReady(job);
-    if (job.status === "completed") return showCompleted(job);
+    if (job.status === "ready") {
+      showReady(job);
+      return loadHistory();
+    }
+    if (job.status === "completed") {
+      showCompleted(job);
+      return loadHistory();
+    }
     if (job.status === "failed") return showError(job.error_message || "解析失败");
     const [value, label] = states[job.status] || states.queued;
     progress.value = value;
@@ -249,6 +277,7 @@ uploadButton.addEventListener("click", async () => {
     const payload = await response.json();
     if (!response.ok) return showError(payload.detail || "上传失败");
     showCompleted(payload);
+    await loadHistory();
   } catch (_error) {
     showError("无法连接服务器，请稍后重试");
   }
@@ -257,3 +286,93 @@ uploadButton.addEventListener("click", async () => {
 qualityDownload.addEventListener("click", startSelectedDownload);
 audioExtract.addEventListener("click", () => startJobAction("audio", 70, "正在提取音频"));
 transcribeButton.addEventListener("click", () => startJobAction("transcribe", 80, "正在识别语音文案"));
+
+function showStoredJob(job) {
+  if (job.status === "ready") return showReady(job);
+  if (job.status === "completed") return showCompleted(job);
+  if (job.status === "failed") return showError(job.error_message || "任务失败");
+  statusPanel.hidden = false;
+  resultPanel.hidden = true;
+  const [value, label] = states[job.status] || states.queued;
+  progress.value = value;
+  statusText.textContent = label;
+  poll(job.id);
+}
+
+function renderHistory(jobs) {
+  historyList.replaceChildren();
+  if (!jobs.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-history";
+    empty.textContent = "暂无任务";
+    historyList.append(empty);
+    return;
+  }
+  jobs.forEach((job) => {
+    const row = document.createElement("div");
+    row.className = "history-item";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "history-open";
+    open.dataset.jobId = job.id;
+    const title = document.createElement("strong");
+    title.textContent = job.title || "未命名视频";
+    const meta = document.createElement("span");
+    meta.textContent = `${job.platform === "upload" ? "本地视频" : job.platform === "douyin" ? "抖音" : "B 站"} · ${new Date(job.created_at).toLocaleString()}`;
+    open.append(title, meta);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "history-delete";
+    remove.dataset.deleteJobId = job.id;
+    remove.textContent = "删除";
+    row.append(open, remove);
+    historyList.append(row);
+  });
+}
+
+async function loadHistory() {
+  try {
+    const response = await fetch("/api/jobs");
+    if (response.ok) renderHistory(await response.json());
+  } catch (_error) {
+    // 历史读取失败不影响当前解析流程。
+  }
+}
+
+async function deleteJobById(jobId) {
+  if (!window.confirm("确定删除这个任务及其下载文件吗？")) return;
+  const response = await fetch(`/api/jobs/${jobId}`, {method: "DELETE"});
+  if (!response.ok) {
+    const payload = await response.json();
+    return showActionError(payload.detail || "删除失败");
+  }
+  if (currentJobId === jobId) {
+    currentJobId = null;
+    resultPanel.hidden = true;
+    errorPanel.hidden = true;
+    statusPanel.hidden = true;
+  }
+  await loadHistory();
+}
+
+historyList.addEventListener("click", async (event) => {
+  const deleteButton = event.target.closest("[data-delete-job-id]");
+  if (deleteButton) return deleteJobById(deleteButton.dataset.deleteJobId);
+  const openButton = event.target.closest("[data-job-id]");
+  if (!openButton) return;
+  const response = await fetch(`/api/jobs/${openButton.dataset.jobId}`);
+  if (!response.ok) return showError("任务已不存在");
+  showStoredJob(await response.json());
+});
+
+deleteJob.addEventListener("click", () => {
+  if (currentJobId) deleteJobById(currentJobId);
+});
+
+copyTranscript.addEventListener("click", async () => {
+  await navigator.clipboard.writeText(transcriptOutput.value);
+  copyTranscript.textContent = "已复制";
+  window.setTimeout(() => { copyTranscript.textContent = "复制全文"; }, 1200);
+});
+
+loadHistory();

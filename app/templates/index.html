@@ -77,12 +77,31 @@
             <button id="audio-extract" class="secondary-button" type="button" hidden>提取音频</button>
             <a id="audio-download" class="secondary-action" download hidden>下载音频</a>
             <button id="transcribe-button" class="secondary-button" type="button" hidden>提取语音文案</button>
+            <button id="delete-job" class="danger-button" type="button">删除任务</button>
           </div>
+          <p id="audio-error" class="action-error" hidden></p>
+          <p id="transcription-error" class="action-error" hidden></p>
           <div id="transcript-panel" class="transcript-panel" hidden>
             <label for="transcript-output">语音文案</label>
             <textarea id="transcript-output" rows="10" readonly></textarea>
-            <a id="transcript-download" class="secondary-action" download>下载 TXT</a>
+            <div class="transcript-actions">
+              <button id="copy-transcript" class="secondary-button" type="button">复制全文</button>
+              <a id="transcript-download" class="secondary-action" download>下载 TXT</a>
+              <a id="srt-download" class="secondary-action" download hidden>下载 SRT</a>
+            </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="history-band" aria-labelledby="history-title">
+      <div class="content-width">
+        <div class="history-heading">
+          <h2 id="history-title">最近任务</h2>
+          <span>自动保留 7 天</span>
+        </div>
+        <div id="history-list" class="history-list">
+          <p class="empty-history">暂无任务</p>
         </div>
       </div>
     </section>

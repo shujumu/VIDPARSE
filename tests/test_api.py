@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.domain import JobStatus
+from app.domain import JobStatus, Platform
 from app.main import create_app
 from app.transcription import TranscriptionResult, TranscriptSegment
 
@@ -157,6 +157,54 @@ def test_job_transcribes_audio_and_exposes_text_download(tmp_path: Path):
         assert response.status_code == 202
         assert payload["transcript"] == "第一句。\n第二句。"
         assert client.get(payload["transcript_url"]).text == "第一句。\n第二句。"
+        assert payload["transcript_segments"] == [
+            {"start": 0.0, "end": 1.0, "text": "第一句。"},
+            {"start": 1.0, "end": 2.0, "text": "第二句。"},
+        ]
+        assert payload["srt_url"] == f"/api/jobs/{job['id']}/srt"
+        assert client.get(payload["srt_url"]).text == (
+            "1\n00:00:00,000 --> 00:00:01,000\n第一句。\n\n"
+            "2\n00:00:01,000 --> 00:00:02,000\n第二句。\n"
+        )
+
+
+def test_lists_recent_jobs_newest_first(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    with TestClient(app) as client:
+        older = app.state.store.create(
+            "older", "https://b23.tv/older", Platform.BILIBILI
+        )
+        newer = app.state.store.create(
+            "newer", "https://b23.tv/newer", older.platform
+        )
+        response = client.get("/api/jobs")
+
+    assert response.status_code == 200
+    assert [job["id"] for job in response.json()] == [newer.id, older.id]
+
+
+def test_delete_job_removes_record_and_artifacts(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    with TestClient(app) as client:
+        job = client.post(
+            "/api/uploads",
+            files={"file": ("clip.mp4", b"video", "video/mp4")},
+        ).json()
+        job_dir = app.state.storage.artifacts_dir / job["id"]
+
+        response = client.delete(f"/api/jobs/{job['id']}")
+
+        assert response.status_code == 204
+        assert client.get(f"/api/jobs/{job['id']}").status_code == 404
+        assert not job_dir.exists()
+
+
+def test_delete_missing_job_returns_404(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    with TestClient(app) as client:
+        response = client.delete("/api/jobs/not-found")
+
+    assert response.status_code == 404
 
 
 def test_rejects_unsupported_link(tmp_path: Path):
@@ -238,5 +286,11 @@ def test_homepage_contains_tool_controls(tmp_path: Path):
     assert 'id="audio-download"' in response.text
     assert 'id="transcribe-button"' in response.text
     assert 'id="transcript-output"' in response.text
+    assert 'id="history-list"' in response.text
+    assert 'id="copy-transcript"' in response.text
+    assert 'id="srt-download"' in response.text
+    assert 'id="delete-job"' in response.text
+    assert 'id="audio-error"' in response.text
+    assert 'id="transcription-error"' in response.text
     assert "下载所选画质" in response.text
     assert '<link rel="icon" href="data:,">' in response.text

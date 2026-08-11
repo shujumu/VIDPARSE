@@ -4,7 +4,7 @@ from pathlib import Path
 import uuid
 
 from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -64,8 +64,11 @@ def job_payload(job: JobRecord) -> dict[str, object]:
             if job.transcript_filename
             else None
         ),
+        "transcript_segments": job.transcript_segments,
+        "srt_url": f"/api/jobs/{job.id}/srt" if job.srt_filename else None,
         "audio_error": job.audio_error,
         "transcription_error": job.transcription_error,
+        "created_at": job.created_at,
     }
 
 
@@ -90,7 +93,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         store.initialize()
-        storage.cleanup_expired(settings.job_ttl_hours)
+        expired_job_ids = store.list_expired(settings.job_ttl_hours)
+        for job_id in expired_job_ids:
+            storage.delete_job(job_id)
+        store.delete_many(expired_job_ids)
         yield
         if isinstance(executor, ThreadPoolExecutor):
             executor.shutdown(wait=True, cancel_futures=False)
@@ -121,6 +127,10 @@ def create_app(
         job = store.create(job_id, parsed.url, parsed.platform)
         runner.submit_probe(job_id, parsed)
         return job_payload(store.get(job_id) or job)
+
+    @app.get("/api/jobs")
+    async def list_jobs():
+        return [job_payload(job) for job in store.list_recent()]
 
     @app.post("/api/jobs/{job_id}/download", status_code=202)
     async def start_download(job_id: str, request: DownloadJobRequest):
@@ -215,6 +225,14 @@ def create_app(
             raise HTTPException(status_code=404, detail="任务不存在")
         return job_payload(job)
 
+    @app.delete("/api/jobs/{job_id}", status_code=204)
+    async def delete_job(job_id: str):
+        if store.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        storage.delete_job(job_id)
+        store.delete(job_id)
+        return Response(status_code=204)
+
     def artifact_response(job_id: str, kind: str) -> FileResponse:
         job = store.get(job_id)
         if job is None:
@@ -224,6 +242,7 @@ def create_app(
             "audio": job.audio_filename,
             "cover": job.cover_filename,
             "transcript": job.transcript_filename,
+            "srt": job.srt_filename,
         }.get(kind)
         if not filename:
             raise HTTPException(status_code=404, detail="文件不存在")
@@ -254,6 +273,10 @@ def create_app(
     @app.get("/api/jobs/{job_id}/transcript")
     async def download_transcript(job_id: str):
         return artifact_response(job_id, "transcript")
+
+    @app.get("/api/jobs/{job_id}/srt")
+    async def download_srt(job_id: str):
+        return artifact_response(job_id, "srt")
 
     return app
 
