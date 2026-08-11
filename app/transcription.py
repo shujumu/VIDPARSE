@@ -47,11 +47,14 @@ class WhisperTranscriber:
             vad_filter=True,
             condition_on_previous_text=False,
         )
-        return "\n".join(
+        transcript = "\n".join(
             segment.text.strip()
             for segment in segments
             if segment.text.strip()
         )
+        if not transcript:
+            raise TranscriptionError("未识别到清晰人声")
+        return transcript
 
     def transcribe(self, audio_path: Path) -> str:
         if self._model is None:

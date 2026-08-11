@@ -52,3 +52,17 @@ def test_transcriber_falls_back_to_cpu_when_cuda_runtime_is_missing(tmp_path: Pa
 
     assert transcriber.transcribe(tmp_path / "audio.m4a") == "识别结果"
     assert devices == ["cuda", "cpu"]
+
+
+def test_transcriber_rejects_audio_without_clear_speech(tmp_path: Path):
+    class Model:
+        def transcribe(self, *_args, **_kwargs):
+            return iter([]), None
+
+    transcriber = WhisperTranscriber(
+        model_dir=tmp_path / "models",
+        model_factory=lambda *_args, **_kwargs: Model(),
+    )
+
+    with pytest.raises(TranscriptionError, match="未识别到清晰人声"):
+        transcriber.transcribe(tmp_path / "silent.wav")

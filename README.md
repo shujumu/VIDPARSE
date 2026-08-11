@@ -59,7 +59,7 @@ $env:APP_FFMPEG_PATH = "C:\ffmpeg\bin"
 - `APP_WHISPER_MODEL_DIR`：语音识别模型目录，默认 `D:\AI_Models\faster-whisper`
 - `APP_WHISPER_MODEL_NAME`：语音识别模型，默认 `large-v3-turbo`
 
-首次提取语音文案时会自动下载模型到 D 盘，文件约数 GB。RTX 4060 可使用 GPU 加速；如果本机缺少兼容的 CUDA/cuDNN 运行库，语音识别会失败，但不会影响视频和音频下载。
+首次提取语音文案时会自动下载模型到 D 盘，文件约数 GB。程序会优先使用 RTX 4060；当前电脑缺少 CUDA 12/cuDNN 推理运行库时会自动切换到 CPU，识别速度会明显变慢，但不影响视频和音频下载。
 
 ## 测试
 
