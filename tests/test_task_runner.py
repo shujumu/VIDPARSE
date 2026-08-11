@@ -5,6 +5,7 @@ from app.extractor import ExtractorError
 from app.job_store import JobStore
 from app.storage import Storage
 from app.task_runner import TaskRunner
+from app.transcription import TranscriptionResult, TranscriptSegment
 
 
 class ImmediateExecutor:
@@ -84,7 +85,14 @@ def test_audio_and_transcription_tasks_complete_product_loop(tmp_path: Path):
     extractor = SuccessfulExtractor()
     runner, store = make_runner(tmp_path, extractor)
     runner.transcriber = type(
-        "Transcriber", (), {"transcribe": lambda _self, _path: "识别文案"}
+        "Transcriber",
+        (),
+        {
+            "transcribe": lambda _self, _path: TranscriptionResult(
+                text="识别文案",
+                segments=[TranscriptSegment(0.0, 1.5, "识别文案")],
+            )
+        },
     )()
     parsed = ParsedInput("https://b23.tv/abc", Platform.BILIBILI)
     store.create("job-1", parsed.url, parsed.platform)
@@ -98,6 +106,13 @@ def test_audio_and_transcription_tasks_complete_product_loop(tmp_path: Path):
     assert job.audio_filename == "audio.m4a"
     assert job.transcript == "识别文案"
     assert job.transcript_filename == "transcript.txt"
+    assert job.srt_filename == "transcript.srt"
+    assert job.transcript_segments == [
+        {"start": 0.0, "end": 1.5, "text": "识别文案"}
+    ]
+    assert (tmp_path / "artifacts" / "job-1" / "transcript.srt").read_text(
+        encoding="utf-8"
+    ) == "1\n00:00:00,000 --> 00:00:01,500\n识别文案\n"
 
 
 def test_failed_task_keeps_user_facing_error(tmp_path: Path):

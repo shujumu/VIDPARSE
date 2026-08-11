@@ -3,6 +3,7 @@ import sys
 
 import pytest
 
+import app.transcription as transcription
 from app.transcription import TranscriptionError, WhisperTranscriber
 
 
@@ -18,6 +19,8 @@ def test_transcriber_falls_back_to_cpu_when_cuda_runtime_is_missing(tmp_path: Pa
     devices = []
 
     class Segment:
+        start = 0.0
+        end = 1.25
         text = "识别结果"
 
     class Model:
@@ -50,7 +53,12 @@ def test_transcriber_falls_back_to_cpu_when_cuda_runtime_is_missing(tmp_path: Pa
         model_dir=tmp_path / "models", model_factory=factory
     )
 
-    assert transcriber.transcribe(tmp_path / "audio.m4a") == "识别结果"
+    result = transcriber.transcribe(tmp_path / "audio.m4a")
+
+    assert result.text == "识别结果"
+    assert result.segments == [
+        transcription.TranscriptSegment(0.0, 1.25, "识别结果")
+    ]
     assert devices == ["cuda", "cpu"]
 
 
@@ -66,3 +74,22 @@ def test_transcriber_rejects_audio_without_clear_speech(tmp_path: Path):
 
     with pytest.raises(TranscriptionError, match="未识别到清晰人声"):
         transcriber.transcribe(tmp_path / "silent.wav")
+
+
+def test_format_srt_uses_sentence_timestamps():
+    result = transcription.TranscriptionResult(
+        text="第一句。\n第二句。",
+        segments=[
+            transcription.TranscriptSegment(0.0, 1.25, "第一句。"),
+            transcription.TranscriptSegment(1.25, 3.0, "第二句。"),
+        ],
+    )
+
+    assert transcription.format_srt(result) == (
+        "1\n"
+        "00:00:00,000 --> 00:00:01,250\n"
+        "第一句。\n\n"
+        "2\n"
+        "00:00:01,250 --> 00:00:03,000\n"
+        "第二句。\n"
+    )

@@ -1,9 +1,45 @@
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
 
 class TranscriptionError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class TranscriptSegment:
+    start: float
+    end: float
+    text: str
+
+
+@dataclass(frozen=True)
+class TranscriptionResult:
+    text: str
+    segments: list[TranscriptSegment]
+
+
+def _srt_timestamp(seconds: float) -> str:
+    total_ms = round(max(0.0, seconds) * 1000)
+    hours, remainder = divmod(total_ms, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    secs, milliseconds = divmod(remainder, 1000)
+    return f"{hours:02}:{minutes:02}:{secs:02},{milliseconds:03}"
+
+
+def format_srt(result: TranscriptionResult) -> str:
+    blocks = [
+        "\n".join(
+            (
+                str(index),
+                f"{_srt_timestamp(segment.start)} --> {_srt_timestamp(segment.end)}",
+                segment.text,
+            )
+        )
+        for index, segment in enumerate(result.segments, start=1)
+    ]
+    return "\n\n".join(blocks) + "\n"
 
 
 class WhisperTranscriber:
@@ -40,23 +76,26 @@ class WhisperTranscriber:
         )
 
     @staticmethod
-    def _render(model, audio_path: Path) -> str:
+    def _render(model, audio_path: Path) -> TranscriptionResult:
         segments, _info = model.transcribe(
             str(audio_path),
             language="zh",
             vad_filter=True,
             condition_on_previous_text=False,
         )
-        transcript = "\n".join(
-            segment.text.strip()
+        transcript_segments = [
+            TranscriptSegment(segment.start, segment.end, segment.text.strip())
             for segment in segments
             if segment.text.strip()
-        )
-        if not transcript:
+        ]
+        if not transcript_segments:
             raise TranscriptionError("未识别到清晰人声")
-        return transcript
+        return TranscriptionResult(
+            text="\n".join(segment.text for segment in transcript_segments),
+            segments=transcript_segments,
+        )
 
-    def transcribe(self, audio_path: Path) -> str:
+    def transcribe(self, audio_path: Path) -> TranscriptionResult:
         if self._model is None:
             self._model = self._load_model(self._device)
         try:

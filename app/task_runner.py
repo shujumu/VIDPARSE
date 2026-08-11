@@ -1,11 +1,16 @@
 from concurrent.futures import Executor
+from dataclasses import asdict
 import logging
 
 from app.domain import JobStatus, ParsedInput
 from app.extractor import ExtractorError, YtDlpExtractor
 from app.job_store import JobStore
 from app.storage import Storage
-from app.transcription import TranscriptionError, WhisperTranscriber
+from app.transcription import (
+    TranscriptionError,
+    WhisperTranscriber,
+    format_srt,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -108,10 +113,14 @@ class TaskRunner:
                 )
             else:
                 audio_path = self.extractor.download_audio(url, job_dir)
-            transcript = self.transcriber.transcribe(audio_path)
+            result = self.transcriber.transcribe(audio_path)
             transcript_path = job_dir / "transcript.txt"
             transcript_path.write_text(
-                transcript, encoding="utf-8", newline="\n"
+                result.text, encoding="utf-8", newline="\n"
+            )
+            srt_path = job_dir / "transcript.srt"
+            srt_path.write_text(
+                format_srt(result), encoding="utf-8", newline="\n"
             )
             current = self.store.get(job_id)
             final_status = (
@@ -123,8 +132,12 @@ class TaskRunner:
                 job_id,
                 status=final_status,
                 audio_filename=audio_path.name,
-                transcript=transcript,
+                transcript=result.text,
                 transcript_filename=transcript_path.name,
+                transcript_segments=[
+                    asdict(segment) for segment in result.segments
+                ],
+                srt_filename=srt_path.name,
             )
         except TranscriptionError as exc:
             self._fail(job_id, "TRANSCRIPTION_UNAVAILABLE", str(exc))
