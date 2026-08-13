@@ -1,77 +1,100 @@
-# 视频素材解析
+# VIDPARSE
 
-支持抖音和 B 站公开链接及分享文案解析，下载平台公开提供的原始可用媒体流。也可上传本地视频，继续提取音频和识别语音文案。
+本地运行的视频素材解析工具。支持公开抖音、B 站链接解析和本地视频上传，可下载可用媒体流、提取音频并生成语音文案与 SRT 字幕。
+
+![VIDPARSE 图标](assets/vidparse.png)
 
 ## 使用边界
 
-只处理公开可访问或用户已获得授权的内容。不移除作者嵌入画面的水印，不绕过付费、私密、会员或 DRM 限制。平台规则变化、登录要求或地区限制可能导致部分链接暂时无法解析。
+仅处理公开可访问或你已获得授权的内容。请遵守平台规则和当地法律；本项目不移除作者嵌入画面的水印，不绕过付费、私密、会员、登录或 DRM 限制。不要提交或公开 Cookie、私密链接、个人视频和任务数据库。
 
-## 环境
+## 下载桌面版
 
-- Python 3.11+
-- FFmpeg，B 站分离音视频合并需要
+发布后可从 GitHub Releases 下载对应系统的压缩包：
 
-## 安装
+- Windows 10/11：解压后运行 `VIDPARSE.exe`。
+- macOS：下载并解压 `.app` 包。当前为未签名应用，首次打开时请在 Finder 中右键应用并选择“打开”，再确认允许。
+
+桌面窗口关闭后，本地服务会自动停止。桌面包会自带 FFmpeg；包含语音转写依赖的完整包体较大，模型首次使用时仍会下载到本机数据目录。
+
+## 从源码运行
+
+需要 Python 3.11+。Windows PowerShell 示例：
 
 ```powershell
+git clone <your-repository-url>
+cd 视频提取器
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\run.ps1
 ```
 
-需要本地语音转文字时，安装可选依赖：
+运行后访问 `http://127.0.0.1:8001`。`run.ps1` 是浏览器开发模式；关闭 PowerShell 窗口会停止服务。
+
+启动桌面开发模式：
 
 ```powershell
-.venv\Scripts\python.exe -m pip install -e ".[dev,transcription]"
+.venv\Scripts\python.exe -m pip install -e ".[desktop]"
+.venv\Scripts\vidparse-desktop.exe
 ```
 
-FFmpeg 不在 `PATH` 时，可指定可执行文件或 `bin` 目录：
+macOS/Linux shell 示例：
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+```
+
+## 可选功能
+
+### FFmpeg
+
+桌面包会携带 FFmpeg。源码模式中，B 站分离音视频合并和本地音频提取需要 FFmpeg：先把它加入 `PATH`，或设置 `APP_FFMPEG_PATH`。
 
 ```powershell
 $env:APP_FFMPEG_PATH = "C:\ffmpeg\bin"
 ```
 
-## 启动
+### 语音转写
+
+转写功能需要可选依赖：
 
 ```powershell
-.\run.ps1
+.venv\Scripts\python.exe -m pip install -e ".[transcription]"
 ```
 
-打开 `http://127.0.0.1:8001`。
+首次转写会下载模型。没有 CUDA 运行库时会自动改用 CPU，速度会更慢。
 
-## 使用方法
+## 数据与配置
 
-1. 粘贴抖音或 B 站的公开分享链接，点击“开始解析”。
-2. 解析完成后，在页面列出的可用清晰度中选择一项。
-3. 点击“下载所选画质”，等待视频处理完成。
-4. 处理完成后可在线预览，或下载视频和封面。
-5. 也可单独提取 M4A 音频，或将视频语音识别为可复制、可下载的 TXT 文案和逐句 SRT 字幕。
-6. 最近任务会在本机保留 7 天，可从列表恢复结果或手动删除任务及其文件。
+默认只监听本机 `127.0.0.1`，不要在没有认证和网络隔离的情况下改为公网地址。
 
-本地上传的视频不需要选择清晰度，可直接预览、下载、提取音频和识别文案。音频或转写失败不会清空已经完成的结果，可在原位置重试。
+| 配置 | 默认值 | 用途 |
+| --- | --- | --- |
+| `APP_DATA_DIR` | 平台用户数据目录 | 数据库、媒体、日志、模型 |
+| `APP_HOST` | `127.0.0.1` | 服务监听地址 |
+| `APP_PORT` | `8001` | 浏览器开发模式端口 |
+| `APP_MAX_WORKERS` | `2` | 后台任务并发数 |
+| `APP_JOB_TTL_HOURS` | `168` | 任务和媒体保留时间 |
+| `APP_MAX_UPLOAD_BYTES` | `524288000` | 本地上传上限 |
+| `APP_FFMPEG_PATH` | 空 | FFmpeg 文件或目录 |
+| `APP_COOKIES_FILE` | 空 | 用户自行导出的 Netscape Cookie 文件 |
+| `APP_WHISPER_MODEL_DIR` | `<数据目录>/models` | 语音模型缓存目录 |
+| `APP_WHISPER_MODEL_NAME` | `large-v3-turbo` | 语音模型名称 |
 
-## 配置
+默认数据目录：Windows 为 `%LOCALAPPDATA%\VIDPARSE`；macOS 为 `~/Library/Application Support/VIDPARSE`。删除应用本体不会自动删除这些数据。
 
-- `APP_DATA_DIR`：数据库和下载文件目录，默认 `data`
-- `APP_MAX_WORKERS`：并发下载任务数，默认 `2`
-- `APP_JOB_TTL_HOURS`：任务记录和文件保留小时数，默认 `168`（7 天）
-- `APP_MAX_UPLOAD_BYTES`：本地上传大小上限，默认 `524288000`
-- `APP_FFMPEG_PATH`：FFmpeg 可执行文件或目录
-- `APP_COOKIES_FILE`：用户自行导出的 Netscape Cookie 文件；抖音要求新鲜 Cookie 时使用
-- `APP_WHISPER_MODEL_DIR`：语音识别模型目录，默认 `D:\AI_Models\faster-whisper`
-- `APP_WHISPER_MODEL_NAME`：语音识别模型，默认 `large-v3-turbo`
-
-首次提取语音文案时会自动下载模型到 D 盘，文件约数 GB。程序会优先使用可用的 NVIDIA GPU；缺少 CUDA 12/cuDNN 推理运行库时会自动切换到 CPU，识别速度会明显变慢，但不影响视频和音频下载。
-
-## 测试
+## 测试与打包
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -m "not live" -q
+.venv\Scripts\python.exe -m pip install -e ".[desktop]"
+.venv\Scripts\python.exe scripts\build_desktop.py
 ```
 
-真实平台探测需要提供当前可公开访问的链接：
+Windows 构建结果在 `dist\VIDPARSE`。macOS 必须在 macOS 上构建；仓库的 GitHub Actions 会分别在 Windows 和 macOS runner 上测试和生成构建 artifact。
 
-```powershell
-$env:TEST_DOUYIN_URL = "https://v.douyin.com/实际短链/"
-$env:TEST_BILIBILI_URL = "https://www.bilibili.com/video/实际BV号"
-.venv\Scripts\python.exe -m pytest -m live -q
-```
+## 开源许可
+
+本项目以 [MIT License](LICENSE) 发布。贡献方式见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全问题请见 [SECURITY.md](SECURITY.md)。
