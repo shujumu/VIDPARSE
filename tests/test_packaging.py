@@ -38,3 +38,12 @@ def test_ci_covers_windows_and_macos():
     )
     assert "workflow_dispatch" in build_text
     assert "VIDPARSE.app" in build_text
+
+
+def test_release_checklist_covers_unsigned_macos_and_checksums():
+    text = Path("docs/releasing.md").read_text(encoding="utf-8")
+
+    assert "SHA-256" in text
+    assert "未签名" in text
+    assert "Windows 10/11" in text
+    assert "macOS" in text
