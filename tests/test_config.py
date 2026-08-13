@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import app.config as config
 from app.config import Settings, find_ffmpeg
 
 
@@ -17,6 +18,14 @@ def test_find_ffmpeg_accepts_configured_executable(tmp_path: Path):
     executable.write_bytes(b"")
 
     assert find_ffmpeg(str(executable)) == str(executable)
+
+
+def test_find_ffmpeg_uses_packaged_binary(monkeypatch, tmp_path: Path):
+    binary = tmp_path / "ffmpeg.exe"
+    binary.write_bytes(b"")
+    monkeypatch.setattr(config, "packaged_ffmpeg", lambda: binary)
+
+    assert find_ffmpeg(None) == str(binary)
 
 
 def test_settings_model_dir_defaults_under_data_dir(monkeypatch, tmp_path: Path):

@@ -2,6 +2,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import shutil
+import sys
 
 from app.platform_paths import default_data_dir
 
@@ -59,6 +60,25 @@ class Settings:
         )
 
 
+def packaged_ffmpeg() -> Path | None:
+    bundle_dir = getattr(sys, "_MEIPASS", None)
+    if not bundle_dir:
+        return None
+    name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+    candidate = Path(bundle_dir) / "ffmpeg" / name
+    return candidate if candidate.is_file() else None
+
+
+def imageio_ffmpeg_executable() -> Path | None:
+    try:
+        from imageio_ffmpeg import get_ffmpeg_exe
+
+        candidate = Path(get_ffmpeg_exe())
+        return candidate if candidate.is_file() else None
+    except (ImportError, OSError, RuntimeError):
+        return None
+
+
 def find_ffmpeg(configured: str | None) -> str | None:
     if configured:
         path = Path(configured)
@@ -68,4 +88,10 @@ def find_ffmpeg(configured: str | None) -> str | None:
         if directory_candidate.is_file():
             return str(directory_candidate)
         return None
+    bundled = packaged_ffmpeg()
+    if bundled is not None:
+        return str(bundled)
+    imageio_binary = imageio_ffmpeg_executable()
+    if imageio_binary is not None:
+        return str(imageio_binary)
     return shutil.which("ffmpeg")

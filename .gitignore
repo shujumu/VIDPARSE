@@ -10,3 +10,8 @@ data/
 output/playwright/
 playwright-report/
 test-results/
+*.lnk
+*.log
+dist/
+build/
+*.spec.bak
