@@ -1,0 +1,39 @@
+name: Build Desktop Packages
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: VIDPARSE-windows
+            package-path: dist/VIDPARSE
+          - os: macos-latest
+            artifact: VIDPARSE-macos
+            package-path: dist/VIDPARSE.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install desktop dependencies
+        run: python -m pip install -e ".[dev,desktop]"
+      - name: Run offline tests
+        run: python -m pytest -m "not live" -q
+      - name: Build desktop package
+        run: python scripts/build_desktop.py
+      - name: Archive Windows package
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path dist/VIDPARSE/* -DestinationPath VIDPARSE-windows.zip
+      - name: Archive macOS package
+        if: runner.os == 'macOS'
+        run: ditto -c -k --sequesterRsrc --keepParent dist/VIDPARSE.app VIDPARSE-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.os == 'Windows' && 'VIDPARSE-windows.zip' || 'VIDPARSE-macos.zip' }}

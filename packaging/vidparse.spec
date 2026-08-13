@@ -44,3 +44,11 @@ coll = COLLECT(
     analysis.datas,
     name="VIDPARSE",
 )
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name="VIDPARSE.app",
+        icon=str(ROOT / "assets" / "vidparse.icns"),
+        bundle_identifier="io.vidparse.app",
+    )

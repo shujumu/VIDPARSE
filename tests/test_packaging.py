@@ -24,3 +24,17 @@ def test_open_source_files_are_complete():
     readme = Path("README.md").read_text(encoding="utf-8")
     for phrase in ["Windows 10/11", "macOS", "FFmpeg", "未签名", "APP_DATA_DIR", "MIT"]:
         assert phrase in readme
+
+
+def test_ci_covers_windows_and_macos():
+    text = Path(".github/workflows/test.yml").read_text(encoding="utf-8")
+
+    assert "windows-latest" in text
+    assert "macos-latest" in text
+    assert 'pytest -m "not live"' in text
+
+    build_text = Path(".github/workflows/build-desktop.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "workflow_dispatch" in build_text
+    assert "VIDPARSE.app" in build_text
