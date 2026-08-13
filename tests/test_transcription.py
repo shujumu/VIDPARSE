@@ -7,6 +7,14 @@ import app.transcription as transcription
 from app.transcription import TranscriptionError, WhisperTranscriber
 
 
+def test_transcriber_reports_dependency_availability_without_loading_model(
+    tmp_path: Path,
+):
+    transcriber = WhisperTranscriber(tmp_path, "tiny")
+
+    assert isinstance(transcriber.is_available(), bool)
+
+
 def test_transcriber_reports_missing_dependency(tmp_path: Path, monkeypatch):
     monkeypatch.setitem(sys.modules, "faster_whisper", None)
     transcriber = WhisperTranscriber(model_dir=tmp_path / "models")

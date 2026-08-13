@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Callable
 
@@ -54,6 +55,9 @@ class WhisperTranscriber:
         self.model_factory = model_factory
         self._model = None
         self._device = "cuda"
+
+    def is_available(self) -> bool:
+        return self.model_factory is not None or find_spec("faster_whisper") is not None
 
     def _factory(self) -> Callable[..., Any]:
         if self.model_factory is not None:

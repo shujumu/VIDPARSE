@@ -26,3 +26,13 @@ def test_settings_model_dir_defaults_under_data_dir(monkeypatch, tmp_path: Path)
     settings = Settings.from_env()
 
     assert settings.whisper_model_dir == tmp_path / "models"
+
+
+def test_server_defaults_to_loopback(monkeypatch):
+    monkeypatch.delenv("APP_HOST", raising=False)
+    monkeypatch.delenv("APP_PORT", raising=False)
+
+    settings = Settings.from_env()
+
+    assert settings.host == "127.0.0.1"
+    assert settings.port == 8001

@@ -117,6 +117,14 @@ def create_app(
     async def index(request: Request):
         return templates.TemplateResponse(request=request, name="index.html")
 
+    @app.get("/health")
+    async def health():
+        return {
+            "status": "ok",
+            "ffmpeg_available": app.state.ffmpeg_available,
+            "transcription_available": transcriber.is_available(),
+        }
+
     @app.post("/api/jobs", status_code=202)
     async def create_job(request: CreateJobRequest):
         try:

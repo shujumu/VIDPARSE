@@ -294,3 +294,15 @@ def test_homepage_contains_tool_controls(tmp_path: Path):
     assert 'id="transcription-error"' in response.text
     assert "下载所选画质" in response.text
     assert '<link rel="icon" href="data:,">' in response.text
+
+
+def test_health_reports_runtime_capabilities(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+
+    with TestClient(app) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert isinstance(response.json()["ffmpeg_available"], bool)
+    assert isinstance(response.json()["transcription_available"], bool)

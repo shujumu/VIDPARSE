@@ -9,6 +9,8 @@ from app.platform_paths import default_data_dir
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path = Path("data")
+    host: str = "127.0.0.1"
+    port: int = 8001
     max_workers: int = 2
     job_ttl_hours: int = 168
     max_upload_bytes: int = 500 * 1024 * 1024
@@ -32,6 +34,8 @@ class Settings:
         ).resolve()
         return cls(
             data_dir=data_dir,
+            host=os.getenv("APP_HOST", "127.0.0.1"),
+            port=int(os.getenv("APP_PORT", "8001")),
             max_workers=int(os.getenv("APP_MAX_WORKERS", "2")),
             job_ttl_hours=int(os.getenv("APP_JOB_TTL_HOURS", "168")),
             max_upload_bytes=int(
