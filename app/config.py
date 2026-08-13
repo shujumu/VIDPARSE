@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 import shutil
 
+from app.platform_paths import default_data_dir
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -12,7 +14,7 @@ class Settings:
     max_upload_bytes: int = 500 * 1024 * 1024
     ffmpeg_path: str | None = None
     cookies_file: Path | None = None
-    whisper_model_dir: Path = Path(r"D:\AI_Models\faster-whisper")
+    whisper_model_dir: Path = Path("data/models")
     whisper_model_name: str = "large-v3-turbo"
 
     @property
@@ -25,8 +27,11 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        data_dir = Path(
+            os.getenv("APP_DATA_DIR", str(default_data_dir()))
+        ).resolve()
         return cls(
-            data_dir=Path(os.getenv("APP_DATA_DIR", "data")).resolve(),
+            data_dir=data_dir,
             max_workers=int(os.getenv("APP_MAX_WORKERS", "2")),
             job_ttl_hours=int(os.getenv("APP_JOB_TTL_HOURS", "168")),
             max_upload_bytes=int(
@@ -41,7 +46,7 @@ class Settings:
             whisper_model_dir=Path(
                 os.getenv(
                     "APP_WHISPER_MODEL_DIR",
-                    r"D:\AI_Models\faster-whisper",
+                    str(data_dir / "models"),
                 )
             ).resolve(),
             whisper_model_name=os.getenv(

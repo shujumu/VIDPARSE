@@ -17,3 +17,12 @@ def test_find_ffmpeg_accepts_configured_executable(tmp_path: Path):
     executable.write_bytes(b"")
 
     assert find_ffmpeg(str(executable)) == str(executable)
+
+
+def test_settings_model_dir_defaults_under_data_dir(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("APP_WHISPER_MODEL_DIR", raising=False)
+
+    settings = Settings.from_env()
+
+    assert settings.whisper_model_dir == tmp_path / "models"
