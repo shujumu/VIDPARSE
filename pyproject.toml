@@ -23,6 +23,14 @@ dev = [
 transcription = [
   "faster-whisper>=1.1,<2",
 ]
+desktop = [
+  "pywebview>=5.4,<7",
+  "pyinstaller>=6.12,<7",
+  "imageio-ffmpeg>=0.6,<1",
+]
+
+[project.scripts]
+vidparse-desktop = "app.desktop:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
