@@ -27,8 +27,17 @@ const deleteJob = document.querySelector("#delete-job");
 const audioError = document.querySelector("#audio-error");
 const transcriptionError = document.querySelector("#transcription-error");
 const historyList = document.querySelector("#history-list");
+const errorText = document.querySelector("#error-text");
+const cookieStatus = document.querySelector("#cookie-status");
+const cookieImport = document.querySelector("#cookie-import");
+const cookieDelete = document.querySelector("#cookie-delete");
+const cookieFile = document.querySelector("#cookie-file");
+const cookieErrorActions = document.querySelector("#cookie-error-actions");
+const cookieErrorImport = document.querySelector("#cookie-error-import");
 
 let currentJobId = null;
+let retryAfterCookieImport = false;
+let cookieManagementEditable = false;
 
 const states = {
   queued: [10, "任务已创建"],
@@ -44,11 +53,12 @@ function setBusy(busy) {
   uploadButton.disabled = busy;
 }
 
-function showError(message) {
+function showError(message, offerCookieImport = false) {
   statusPanel.hidden = true;
   resultPanel.hidden = true;
   errorPanel.hidden = false;
-  document.querySelector("#error-text").textContent = message;
+  errorText.textContent = message;
+  cookieErrorActions.hidden = !offerCookieImport || !cookieManagementEditable;
   setBusy(false);
 }
 
@@ -156,14 +166,16 @@ function showActionError(message) {
   statusPanel.hidden = true;
   errorPanel.hidden = false;
   resultPanel.hidden = false;
-  document.querySelector("#error-text").textContent = message;
+  errorText.textContent = message;
+  cookieErrorActions.hidden = true;
 }
 
 function showQualityError(message) {
   statusPanel.hidden = true;
   errorPanel.hidden = false;
   resultPanel.hidden = false;
-  document.querySelector("#error-text").textContent = message;
+  errorText.textContent = message;
+  cookieErrorActions.hidden = true;
   qualityDownload.disabled = false;
   document.querySelectorAll('input[name="quality"]').forEach((radio) => {
     radio.disabled = false;
@@ -228,7 +240,12 @@ async function poll(jobId) {
       showCompleted(job);
       return loadHistory();
     }
-    if (job.status === "failed") return showError(job.error_message || "解析失败");
+    if (job.status === "failed") {
+      return showError(
+        job.error_message || "解析失败",
+        job.platform === "douyin" && job.error_code === "LOGIN_REQUIRED",
+      );
+    }
     const [value, label] = states[job.status] || states.queued;
     progress.value = value;
     statusText.textContent = label;
@@ -238,7 +255,7 @@ async function poll(jobId) {
   }
 }
 
-parseButton.addEventListener("click", async () => {
+async function startParse() {
   const inputText = sourceInput.value.trim();
   if (!inputText) return showError("请粘贴视频链接或分享文案");
   setBusy(true);
@@ -259,7 +276,9 @@ parseButton.addEventListener("click", async () => {
   } catch (_error) {
     showError("无法连接服务器，请稍后重试");
   }
-});
+}
+
+parseButton.addEventListener("click", startParse);
 
 uploadButton.addEventListener("click", async () => {
   const file = videoFile.files[0];
@@ -290,7 +309,12 @@ transcribeButton.addEventListener("click", () => startJobAction("transcribe", 80
 function showStoredJob(job) {
   if (job.status === "ready") return showReady(job);
   if (job.status === "completed") return showCompleted(job);
-  if (job.status === "failed") return showError(job.error_message || "任务失败");
+  if (job.status === "failed") {
+    return showError(
+      job.error_message || "任务失败",
+      job.platform === "douyin" && job.error_code === "LOGIN_REQUIRED",
+    );
+  }
   statusPanel.hidden = false;
   resultPanel.hidden = true;
   const [value, label] = states[job.status] || states.queued;
@@ -375,4 +399,77 @@ copyTranscript.addEventListener("click", async () => {
   window.setTimeout(() => { copyTranscript.textContent = "复制全文"; }, 1200);
 });
 
+async function loadCookieStatus() {
+  try {
+    const response = await fetch("/api/settings/douyin-cookies");
+    if (!response.ok) return;
+    const state = await response.json();
+    cookieManagementEditable = state.editable;
+    cookieStatus.textContent = state.configured
+      ? (state.editable ? "已配置" : "由启动配置管理")
+      : "未配置";
+    cookieImport.hidden = !state.editable;
+    cookieDelete.hidden = !state.configured || !state.editable;
+  } catch (_error) {
+    cookieManagementEditable = false;
+    cookieImport.hidden = true;
+    cookieDelete.hidden = true;
+    cookieStatus.textContent = "状态读取失败";
+  }
+}
+
+async function importCookies(file, retry) {
+  const body = new FormData();
+  body.append("file", file);
+  try {
+    const response = await fetch("/api/settings/douyin-cookies", {
+      method: "POST",
+      headers: {"X-VIDPARSE-Request": "local-ui"},
+      body,
+    });
+    const payload = await response.json();
+    if (!response.ok) return showError(payload.detail || "Cookie 导入失败", retry);
+    await loadCookieStatus();
+    if (retry) await startParse();
+  } catch (_error) {
+    showError("无法连接服务器，请稍后重试", retry);
+  }
+}
+
+cookieImport.addEventListener("click", () => {
+  retryAfterCookieImport = false;
+  cookieFile.click();
+});
+
+cookieErrorImport.addEventListener("click", () => {
+  retryAfterCookieImport = true;
+  cookieFile.click();
+});
+
+cookieFile.addEventListener("change", async () => {
+  const file = cookieFile.files[0];
+  const retry = retryAfterCookieImport;
+  retryAfterCookieImport = false;
+  cookieFile.value = "";
+  if (file) await importCookies(file, retry);
+});
+
+cookieDelete.addEventListener("click", async () => {
+  if (!window.confirm("确定删除本机保存的抖音 Cookie 吗？")) return;
+  try {
+    const response = await fetch("/api/settings/douyin-cookies", {
+      method: "DELETE",
+      headers: {"X-VIDPARSE-Request": "local-ui"},
+    });
+    if (!response.ok) {
+      const payload = await response.json();
+      return showError(payload.detail || "Cookie 删除失败");
+    }
+    await loadCookieStatus();
+  } catch (_error) {
+    showError("无法连接服务器，请稍后重试");
+  }
+});
+
 loadHistory();
+loadCookieStatus();

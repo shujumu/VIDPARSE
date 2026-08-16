@@ -28,6 +28,10 @@ class Settings:
     def artifacts_dir(self) -> Path:
         return self.data_dir / "artifacts"
 
+    @property
+    def managed_douyin_cookies_file(self) -> Path:
+        return self.data_dir / "auth" / "douyin-cookies.txt"
+
     @classmethod
     def from_env(cls) -> "Settings":
         data_dir = Path(

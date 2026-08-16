@@ -8,6 +8,14 @@ from app.main import create_app
 from app.transcription import TranscriptionResult, TranscriptSegment
 
 
+DOUYIN_COOKIE_BYTES = (
+    "# Netscape HTTP Cookie File\n"
+    ".douyin.com\tTRUE\t/\tTRUE\t0\tttwid\tvalue\n"
+    ".example.com\tTRUE\t/\tTRUE\t0\tsession\tsecret\n"
+).encode()
+COOKIE_MANAGEMENT_HEADERS = {"X-VIDPARSE-Request": "local-ui"}
+
+
 def make_selectable_app(tmp_path: Path, qualities: list[int]):
     app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
     selected: list[str] = []
@@ -39,6 +47,158 @@ def make_selectable_app(tmp_path: Path, qualities: list[int]):
     app.state.runner.extractor.download_audio = fake_audio
     app.state.runner.extractor.find_cover = lambda _job_dir: None
     return app, selected
+
+
+def test_existing_managed_cookie_is_used_at_startup(tmp_path: Path):
+    managed = tmp_path / "auth" / "douyin-cookies.txt"
+    managed.parent.mkdir(parents=True)
+    managed.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+
+    assert app.state.runner.extractor.cookie_file == managed
+
+
+def test_explicit_cookie_file_takes_precedence(tmp_path: Path):
+    managed = tmp_path / "auth" / "douyin-cookies.txt"
+    managed.parent.mkdir(parents=True)
+    managed.write_text("managed", encoding="utf-8")
+    explicit = tmp_path / "explicit.txt"
+    explicit.write_text("explicit", encoding="utf-8")
+
+    app = create_app(
+        Settings(data_dir=tmp_path, cookies_file=explicit),
+        run_jobs_inline=True,
+    )
+
+    assert app.state.runner.extractor.cookie_file == explicit
+
+
+def test_cookie_status_import_and_delete(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        assert client.get("/api/settings/douyin-cookies").json() == {
+            "configured": False,
+            "editable": True,
+        }
+        imported = client.post(
+            "/api/settings/douyin-cookies",
+            files={"file": ("cookies.txt", DOUYIN_COOKIE_BYTES, "text/plain")},
+            headers=COOKIE_MANAGEMENT_HEADERS,
+        )
+        assert imported.status_code == 200
+        assert imported.json() == {"configured": True}
+        assert app.state.runner.extractor.cookie_file == app.state.cookie_store.path
+        saved = app.state.cookie_store.path.read_text(encoding="utf-8")
+        assert "douyin.com" in saved
+        assert "example.com" not in saved
+        assert "secret" not in saved
+
+        deleted = client.delete(
+            "/api/settings/douyin-cookies", headers=COOKIE_MANAGEMENT_HEADERS
+        )
+        assert deleted.status_code == 204
+        assert app.state.runner.extractor.cookie_file is None
+        assert not app.state.cookie_store.path.exists()
+
+
+def test_cookie_import_maps_validation_errors_without_echoing_content(
+    tmp_path: Path,
+):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    secret = b"private-cookie-value"
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        response = client.post(
+            "/api/settings/douyin-cookies",
+            files={"file": ("cookies.txt", secret, "text/plain")},
+            headers=COOKIE_MANAGEMENT_HEADERS,
+        )
+
+    assert response.status_code == 422
+    assert "private-cookie-value" not in response.text
+
+
+def test_cookie_import_rejects_payload_over_one_mib(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        response = client.post(
+            "/api/settings/douyin-cookies",
+            files={
+                "file": (
+                    "cookies.txt",
+                    b"x" * (1024 * 1024 + 1),
+                    "text/plain",
+                )
+            },
+            headers=COOKIE_MANAGEMENT_HEADERS,
+        )
+
+    assert response.status_code == 413
+
+
+def test_explicit_cookie_configuration_cannot_be_replaced_or_deleted(
+    tmp_path: Path,
+):
+    explicit = tmp_path / "explicit.txt"
+    explicit.write_text("external", encoding="utf-8")
+    app = create_app(
+        Settings(data_dir=tmp_path, cookies_file=explicit),
+        run_jobs_inline=True,
+    )
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        assert client.get("/api/settings/douyin-cookies").json() == {
+            "configured": True,
+            "editable": False,
+        }
+        imported = client.post(
+            "/api/settings/douyin-cookies",
+            files={"file": ("cookies.txt", DOUYIN_COOKIE_BYTES, "text/plain")},
+            headers=COOKIE_MANAGEMENT_HEADERS,
+        )
+        deleted = client.delete(
+            "/api/settings/douyin-cookies", headers=COOKIE_MANAGEMENT_HEADERS
+        )
+
+    assert imported.status_code == 409
+    assert deleted.status_code == 409
+    assert explicit.read_text(encoding="utf-8") == "external"
+
+
+def test_cookie_import_rejects_missing_or_cross_origin_authorization(
+    tmp_path: Path,
+):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        missing_header = client.post(
+            "/api/settings/douyin-cookies",
+            files={"file": ("cookies.txt", DOUYIN_COOKIE_BYTES, "text/plain")},
+        )
+        cross_origin = client.post(
+            "/api/settings/douyin-cookies",
+            files={"file": ("cookies.txt", DOUYIN_COOKIE_BYTES, "text/plain")},
+            headers={
+                **COOKIE_MANAGEMENT_HEADERS,
+                "Origin": "https://attacker.example",
+                "Sec-Fetch-Site": "cross-site",
+            },
+        )
+
+    assert missing_header.status_code == 403
+    assert cross_origin.status_code == 403
+    assert not app.state.cookie_store.path.exists()
+
+
+def test_cookie_import_rejects_non_loopback_client(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    with TestClient(app, client=("192.0.2.10", 50000)) as client:
+        response = client.post(
+            "/api/settings/douyin-cookies",
+            files={"file": ("cookies.txt", DOUYIN_COOKIE_BYTES, "text/plain")},
+            headers=COOKIE_MANAGEMENT_HEADERS,
+        )
+
+    assert response.status_code == 403
+    assert not app.state.cookie_store.path.exists()
 
 
 def test_job_waits_for_quality_then_downloads_selected_format(tmp_path: Path):
@@ -292,8 +452,30 @@ def test_homepage_contains_tool_controls(tmp_path: Path):
     assert 'id="delete-job"' in response.text
     assert 'id="audio-error"' in response.text
     assert 'id="transcription-error"' in response.text
+    assert 'id="cookie-status"' in response.text
+    assert 'id="cookie-import"' in response.text
+    assert 'id="cookie-file"' in response.text
+    assert 'id="cookie-delete"' in response.text
+    assert 'id="cookie-error-actions"' in response.text
+    assert '<details class="advanced-settings">' in response.text
+    assert "高级选项" in response.text
+    assert "Cookie 仅保存在本机" in response.text
     assert "下载所选画质" in response.text
     assert '<link rel="icon" href="data:,">' in response.text
+
+
+def test_frontend_handles_login_required_cookie_retry(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    with TestClient(app) as client:
+        script = client.get("/static/app.js").text
+
+    assert 'job.error_code === "LOGIN_REQUIRED"' in script
+    assert 'job.platform === "douyin"' in script
+    assert 'fetch("/api/settings/douyin-cookies"' in script
+    assert '"X-VIDPARSE-Request": "local-ui"' in script
+    assert "state.editable" in script
+    assert "cookieManagementEditable" in script
+    assert "await startParse()" in script
 
 
 def test_health_reports_runtime_capabilities(tmp_path: Path):

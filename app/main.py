@@ -1,6 +1,8 @@
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
+import ipaddress
 from pathlib import Path
+from urllib.parse import urlsplit
 import uuid
 
 from fastapi import FastAPI, HTTPException, UploadFile
@@ -12,6 +14,7 @@ from starlette.requests import Request
 
 from app.config import Settings, find_ffmpeg
 from app.domain import JobStatus, Platform
+from app.douyin_cookies import CookieFileError, DouyinCookieStore, MAX_COOKIE_BYTES
 from app.extractor import YtDlpExtractor
 from app.job_store import JobRecord, JobStore
 from app.storage import Storage
@@ -79,7 +82,17 @@ def create_app(
     store = JobStore(settings.db_path)
     storage = Storage(settings.artifacts_dir)
     ffmpeg_path = find_ffmpeg(settings.ffmpeg_path)
-    extractor = YtDlpExtractor(ffmpeg_path, settings.cookies_file)
+    cookie_store = DouyinCookieStore(settings.managed_douyin_cookies_file)
+    effective_cookie_file = settings.cookies_file
+    cookie_platform = None
+    if effective_cookie_file is None and cookie_store.configured:
+        effective_cookie_file = cookie_store.path
+        cookie_platform = Platform.DOUYIN
+    extractor = YtDlpExtractor(
+        ffmpeg_path,
+        effective_cookie_file,
+        cookie_platform=cookie_platform,
+    )
     transcriber = WhisperTranscriber(
         settings.whisper_model_dir, settings.whisper_model_name
     )
@@ -105,6 +118,8 @@ def create_app(
     app.state.store = store
     app.state.storage = storage
     app.state.runner = runner
+    app.state.cookie_store = cookie_store
+    app.state.explicit_cookie_file = settings.cookies_file
     app.state.ffmpeg_available = ffmpeg_path is not None
     templates = Jinja2Templates(directory=APP_DIR / "templates")
     app.mount(
@@ -124,6 +139,65 @@ def create_app(
             "ffmpeg_available": app.state.ffmpeg_available,
             "transcription_available": transcriber.is_available(),
         }
+
+    @app.get("/api/settings/douyin-cookies")
+    async def douyin_cookie_status():
+        return {
+            "configured": bool(
+                settings.cookies_file or app.state.cookie_store.configured
+            ),
+            "editable": settings.cookies_file is None,
+        }
+
+    def require_local_cookie_request(request: Request) -> None:
+        client_host = request.client.host if request.client else ""
+        try:
+            is_loopback = ipaddress.ip_address(client_host).is_loopback
+        except ValueError:
+            is_loopback = False
+        origin = request.headers.get("origin")
+        if origin:
+            origin_host = urlsplit(origin).netloc.lower()
+            request_host = request.headers.get("host", "").lower()
+            if origin_host != request_host:
+                is_loopback = False
+        if (
+            not is_loopback
+            or request.headers.get("sec-fetch-site") == "cross-site"
+            or request.headers.get("x-vidparse-request") != "local-ui"
+        ):
+            raise HTTPException(status_code=403, detail="仅允许本机界面管理 Cookie")
+
+    def reject_explicit_cookie_management() -> None:
+        if settings.cookies_file is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Cookie 由 APP_COOKIES_FILE 管理，请在启动配置中修改",
+            )
+
+    @app.post("/api/settings/douyin-cookies")
+    async def import_douyin_cookies(request: Request, file: UploadFile):
+        require_local_cookie_request(request)
+        reject_explicit_cookie_management()
+        payload = await file.read(MAX_COOKIE_BYTES + 1)
+        await file.close()
+        try:
+            app.state.cookie_store.replace(payload)
+        except CookieFileError as exc:
+            status = 413 if exc.code == "COOKIE_FILE_TOO_LARGE" else 422
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+        app.state.runner.extractor.set_cookie_file(
+            app.state.cookie_store.path, Platform.DOUYIN
+        )
+        return {"configured": True}
+
+    @app.delete("/api/settings/douyin-cookies", status_code=204)
+    async def delete_douyin_cookies(request: Request):
+        require_local_cookie_request(request)
+        reject_explicit_cookie_management()
+        app.state.cookie_store.delete()
+        app.state.runner.extractor.set_cookie_file(None)
+        return Response(status_code=204)
 
     @app.post("/api/jobs", status_code=202)
     async def create_job(request: CreateJobRequest):

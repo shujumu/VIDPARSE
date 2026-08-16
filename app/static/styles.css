@@ -117,6 +117,43 @@ textarea:focus {
   align-items: center;
 }
 
+.advanced-settings {
+  margin-top: 18px;
+  border-top: 1px solid #dbe2de;
+  padding-top: 12px;
+}
+
+.advanced-settings summary {
+  cursor: pointer;
+  color: #52605a;
+  font-weight: 650;
+}
+
+.cookie-settings,
+.cookie-settings-actions,
+.cookie-error-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cookie-settings {
+  justify-content: space-between;
+  padding-top: 14px;
+}
+
+.cookie-settings small {
+  display: block;
+  max-width: 680px;
+  margin-top: 4px;
+  color: #68736d;
+}
+
+.cookie-error-actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
 .upload-row label {
   margin: 0;
 }
@@ -452,6 +489,11 @@ footer {
   .upload-row {
     grid-template-columns: 1fr;
     align-items: stretch;
+  }
+
+  .cookie-settings {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .status-row,

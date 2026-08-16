@@ -47,3 +47,10 @@ def test_release_checklist_covers_unsigned_macos_and_checksums():
     assert "未签名" in text
     assert "Windows 10/11" in text
     assert "macOS" in text
+
+
+def test_cookie_files_are_ignored():
+    ignore = Path(".gitignore").read_text(encoding="utf-8")
+
+    assert "cookies.txt" in ignore
+    assert "*-cookies.txt" in ignore

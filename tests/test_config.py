@@ -13,6 +13,14 @@ def test_settings_resolve_paths_under_data_dir(tmp_path: Path):
     assert settings.job_ttl_hours == 168
 
 
+def test_settings_managed_douyin_cookie_path(tmp_path: Path):
+    settings = Settings(data_dir=tmp_path)
+
+    assert settings.managed_douyin_cookies_file == (
+        tmp_path / "auth" / "douyin-cookies.txt"
+    )
+
+
 def test_find_ffmpeg_accepts_configured_executable(tmp_path: Path):
     executable = tmp_path / "ffmpeg.exe"
     executable.write_bytes(b"")

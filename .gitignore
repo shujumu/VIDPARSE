@@ -15,3 +15,5 @@ test-results/
 dist/
 build/
 *.spec.bak
+cookies.txt
+*-cookies.txt

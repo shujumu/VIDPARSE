@@ -1,12 +1,16 @@
 from collections.abc import Callable
+from contextlib import contextmanager
+import os
 from pathlib import Path
 import subprocess
+import tempfile
 from typing import Any
+from urllib.parse import urlsplit
 
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
-from app.domain import MediaMetadata, ParsedInput
+from app.domain import MediaMetadata, ParsedInput, Platform
 
 
 def format_selector(quality: str) -> str:
@@ -43,13 +47,27 @@ class YtDlpExtractor:
         self,
         ffmpeg_path: str | None = None,
         cookie_file: Path | None = None,
+        cookie_platform: Platform | None = None,
         ydl_factory: Callable[[dict[str, Any]], Any] = YoutubeDL,
         command_runner: Callable[..., Any] = subprocess.run,
     ):
         self.ffmpeg_path = ffmpeg_path
-        self.cookie_file = cookie_file
+        self._cookie_source = (cookie_file, cookie_platform)
         self.ydl_factory = ydl_factory
         self.command_runner = command_runner
+
+    @property
+    def cookie_file(self) -> Path | None:
+        return self._cookie_source[0]
+
+    @property
+    def cookie_platform(self) -> Platform | None:
+        return self._cookie_source[1]
+
+    def set_cookie_file(
+        self, path: Path | None, platform: Platform | None = None
+    ) -> None:
+        self._cookie_source = (path, platform)
 
     def _base_options(self) -> dict[str, Any]:
         options: dict[str, Any] = {
@@ -60,15 +78,60 @@ class YtDlpExtractor:
         }
         if self.ffmpeg_path:
             options["ffmpeg_location"] = self.ffmpeg_path
-        if self.cookie_file:
-            options["cookiefile"] = str(self.cookie_file)
         return options
 
-    def probe(self, parsed: ParsedInput) -> MediaMetadata:
-        options = {**self._base_options(), "skip_download": True}
+    @staticmethod
+    def _platform_for_url(url: str) -> Platform | None:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+        if host == "douyin.com" or host.endswith(".douyin.com"):
+            return Platform.DOUYIN
+        if host == "iesdouyin.com" or host.endswith(".iesdouyin.com"):
+            return Platform.DOUYIN
+        if host in {"b23.tv", "bilibili.com"} or host.endswith(".bilibili.com"):
+            return Platform.BILIBILI
+        return None
+
+    @contextmanager
+    def _options(self, platform: Platform | None):
+        options = self._base_options()
+        source, restricted_platform = self._cookie_source
+        if source is None or (
+            restricted_platform is not None and restricted_platform is not platform
+        ):
+            yield options
+            return
+
         try:
-            with self.ydl_factory(options) as ydl:
-                info = ydl.extract_info(parsed.url, download=False)
+            payload = source.read_bytes()
+        except FileNotFoundError:
+            yield options
+            return
+
+        directory = source.parent if restricted_platform is not None else None
+        snapshot = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=directory,
+                prefix=".vidparse-session-",
+                suffix="-cookies.txt",
+                delete=False,
+            ) as output:
+                snapshot = Path(output.name)
+                output.write(payload)
+            os.chmod(snapshot, 0o600)
+            options["cookiefile"] = str(snapshot)
+            yield options
+        finally:
+            if snapshot is not None:
+                snapshot.unlink(missing_ok=True)
+
+    def probe(self, parsed: ParsedInput) -> MediaMetadata:
+        try:
+            with self._options(parsed.platform) as base_options:
+                options = {**base_options, "skip_download": True}
+                with self.ydl_factory(options) as ydl:
+                    info = ydl.extract_info(parsed.url, download=False)
         except DownloadError as exc:
             raise ExtractorError.from_message(str(exc)) from exc
 
@@ -95,18 +158,19 @@ class YtDlpExtractor:
         )
 
     def download(self, url: str, job_dir: Path, quality: str = "best") -> Path:
-        options = {
-            **self._base_options(),
-            "format": format_selector(quality),
-            "merge_output_format": "mp4",
-            "paths": {"home": str(job_dir)},
-            "outtmpl": {"default": "video.%(ext)s"},
-            "writethumbnail": True,
-            "overwrites": True,
-        }
         try:
-            with self.ydl_factory(options) as ydl:
-                ydl.extract_info(url, download=True)
+            with self._options(self._platform_for_url(url)) as base_options:
+                options = {
+                    **base_options,
+                    "format": format_selector(quality),
+                    "merge_output_format": "mp4",
+                    "paths": {"home": str(job_dir)},
+                    "outtmpl": {"default": "video.%(ext)s"},
+                    "writethumbnail": True,
+                    "overwrites": True,
+                }
+                with self.ydl_factory(options) as ydl:
+                    ydl.extract_info(url, download=True)
         except DownloadError as exc:
             raise ExtractorError.from_message(str(exc)) from exc
 
@@ -124,19 +188,20 @@ class YtDlpExtractor:
         return video
 
     def download_audio(self, url: str, job_dir: Path) -> Path:
-        options = {
-            **self._base_options(),
-            "format": "ba/b",
-            "paths": {"home": str(job_dir)},
-            "outtmpl": {"default": "audio.%(ext)s"},
-            "postprocessors": [
-                {"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}
-            ],
-            "overwrites": True,
-        }
         try:
-            with self.ydl_factory(options) as ydl:
-                ydl.extract_info(url, download=True)
+            with self._options(self._platform_for_url(url)) as base_options:
+                options = {
+                    **base_options,
+                    "format": "ba/b",
+                    "paths": {"home": str(job_dir)},
+                    "outtmpl": {"default": "audio.%(ext)s"},
+                    "postprocessors": [
+                        {"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}
+                    ],
+                    "overwrites": True,
+                }
+                with self.ydl_factory(options) as ydl:
+                    ydl.extract_info(url, download=True)
         except DownloadError as exc:
             raise ExtractorError.from_message(str(exc)) from exc
 

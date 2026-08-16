@@ -117,8 +117,37 @@ def test_extract_local_audio_requires_ffmpeg(tmp_path: Path):
     assert raised.value.code == "FFMPEG_MISSING"
 
 
-def test_probe_passes_explicit_cookie_file(tmp_path: Path):
+def test_probe_uses_cookie_snapshot_without_writing_back(tmp_path: Path):
     cookie_file = tmp_path / "cookies.txt"
+    original = "# Netscape HTTP Cookie File\n.douyin.com\tTRUE\t/\tTRUE\t0\tttwid\tvalue\n"
+    cookie_file.write_text(original, encoding="utf-8")
+    captured = {}
+    info = {"title": "示例", "formats": []}
+
+    def factory(options):
+        captured.update(options)
+        snapshot = Path(options["cookiefile"])
+        assert snapshot != cookie_file
+        assert snapshot.read_text(encoding="utf-8") == original
+
+        class CookieWritingYdl(FakeYdl):
+            def __exit__(self, *_args):
+                snapshot.write_text("changed by yt-dlp", encoding="utf-8")
+                return False
+
+        return CookieWritingYdl(options, info)
+
+    extractor = YtDlpExtractor(cookie_file=cookie_file, ydl_factory=factory)
+
+    extractor.probe(ParsedInput("https://v.douyin.com/abc", Platform.DOUYIN))
+
+    assert not Path(captured["cookiefile"]).exists()
+    assert cookie_file.read_text(encoding="utf-8") == original
+
+
+def test_managed_cookie_is_not_used_for_bilibili(tmp_path: Path):
+    cookie_file = tmp_path / "douyin-cookies.txt"
+    cookie_file.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
     captured = {}
     info = {"title": "示例", "formats": []}
 
@@ -126,11 +155,82 @@ def test_probe_passes_explicit_cookie_file(tmp_path: Path):
         captured.update(options)
         return FakeYdl(options, info)
 
-    extractor = YtDlpExtractor(cookie_file=cookie_file, ydl_factory=factory)
+    extractor = YtDlpExtractor(
+        cookie_file=cookie_file,
+        cookie_platform=Platform.DOUYIN,
+        ydl_factory=factory,
+    )
+
+    extractor.probe(ParsedInput("https://b23.tv/abc", Platform.BILIBILI))
+
+    assert "cookiefile" not in captured
+
+
+def test_inflight_cookie_snapshot_cannot_recreate_deleted_source(tmp_path: Path):
+    cookie_file = tmp_path / "douyin-cookies.txt"
+    cookie_file.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+    captured_snapshot = None
+    info = {"title": "示例", "formats": []}
+
+    def factory(options):
+        nonlocal captured_snapshot
+        captured_snapshot = Path(options["cookiefile"])
+
+        class DeletingSourceYdl(FakeYdl):
+            def __enter__(self):
+                cookie_file.unlink()
+                return self
+
+            def __exit__(self, *_args):
+                captured_snapshot.write_text("old task cookies", encoding="utf-8")
+                return False
+
+        return DeletingSourceYdl(options, info)
+
+    extractor = YtDlpExtractor(
+        cookie_file=cookie_file,
+        cookie_platform=Platform.DOUYIN,
+        ydl_factory=factory,
+    )
 
     extractor.probe(ParsedInput("https://v.douyin.com/abc", Platform.DOUYIN))
 
-    assert captured["cookiefile"] == str(cookie_file)
+    assert not cookie_file.exists()
+    assert captured_snapshot is not None
+    assert not captured_snapshot.exists()
+
+
+def test_failed_cookie_snapshot_write_is_cleaned(monkeypatch, tmp_path: Path):
+    cookie_file = tmp_path / "douyin-cookies.txt"
+    cookie_file.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+    snapshot = tmp_path / ".vidparse-session-test-cookies.txt"
+
+    class FailingTemporary:
+        name = str(snapshot)
+
+        def __enter__(self):
+            snapshot.write_bytes(b"partial secret")
+            return self
+
+        def write(self, _payload):
+            raise OSError("disk full")
+
+        def __exit__(self, *_args):
+            return False
+
+    monkeypatch.setattr(
+        "app.extractor.tempfile.NamedTemporaryFile",
+        lambda **_kwargs: FailingTemporary(),
+    )
+    extractor = YtDlpExtractor(
+        cookie_file=cookie_file,
+        cookie_platform=Platform.DOUYIN,
+    )
+
+    with pytest.raises(OSError):
+        extractor.probe(ParsedInput("https://v.douyin.com/abc", Platform.DOUYIN))
+
+    assert not snapshot.exists()
 
 
 @pytest.mark.parametrize(
