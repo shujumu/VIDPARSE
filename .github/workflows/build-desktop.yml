@@ -2,6 +2,14 @@ name: Build Desktop Packages
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional existing release tag to receive the packages
+        required: false
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -37,3 +45,13 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ runner.os == 'Windows' && 'VIDPARSE-windows.zip' || 'VIDPARSE-macos.zip' }}
+      - name: Upload Windows package to release
+        if: runner.os == 'Windows' && inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release_tag }}" VIDPARSE-windows.zip --clobber
+      - name: Upload macOS package to release
+        if: runner.os == 'macOS' && inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release_tag }}" VIDPARSE-macos.zip --clobber
