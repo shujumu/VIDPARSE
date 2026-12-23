@@ -1,10 +1,12 @@
 from concurrent.futures import Executor
 from dataclasses import asdict
 import logging
+import uuid
 
-from app.domain import JobStatus, ParsedInput
+from app.domain import JobStatus, ParsedInput, Platform
 from app.extractor import ExtractorError, YtDlpExtractor
-from app.job_store import JobStore
+from app.job_store import JobRecord, JobStore
+from app.media import cache_cover, local_preview
 from app.storage import Storage
 from app.transcription import (
     TranscriptionError,
@@ -38,16 +40,13 @@ class TaskRunner:
         try:
             self.store.update(job_id, status=JobStatus.PARSING)
             metadata = self.extractor.probe(parsed)
-            self.store.update(
-                job_id,
-                title=metadata.title,
-                author=metadata.author,
-                duration=metadata.duration,
-                description=metadata.description,
-                tags=metadata.tags,
-                qualities=metadata.qualities,
-                status=JobStatus.READY,
-            )
+            variants = []
+            for index, clip in enumerate([metadata, *metadata.siblings]):
+                clip_id = uuid.uuid4().hex if index else job_id
+                directory = self.storage.create_job_dir(clip_id)
+                cover = cache_cover(clip.thumbnail_url, parsed.platform, directory)
+                variants.append((clip_id, clip, cover.name if cover else None))
+            self.store.finish_probe(job_id, variants)
         except ExtractorError as exc:
             self._fail(job_id, exc.code, exc.user_message)
         except Exception:
@@ -57,11 +56,40 @@ class TaskRunner:
     def submit_download(self, job_id: str, url: str, quality: str) -> None:
         self.executor.submit(self._download, job_id, url, quality)
 
+    @staticmethod
+    def _selection(job: JobRecord | None) -> dict:
+        if job and (job.entry_index or job.media_id):
+            return {"entry_index": job.entry_index, "media_id": job.media_id}
+        return {}
+
     def _download(self, job_id: str, url: str, quality: str) -> None:
         try:
             job_dir = self.storage.create_job_dir(job_id)
-            video_path = self.extractor.download(url, job_dir, quality)
+            current = self.store.get(job_id)
+            video_path = self.extractor.download(url, job_dir, quality, **self._selection(current))
             cover_path = self.extractor.find_cover(job_dir)
+            measured = {}
+            inspect = current and current.platform in {
+                Platform.DOUYIN, Platform.XIAOHONGSHU, Platform.REDDIT, Platform.VIMEO,
+            }
+            if (inspect or not cover_path) and isinstance(self.extractor, YtDlpExtractor):
+                try:
+                    media = local_preview(
+                        self.extractor.ffmpeg_path, video_path,
+                        validate=bool(inspect),
+                        make_cover=not cover_path,
+                    )
+                except ValueError as exc:
+                    raise ExtractorError("INVALID_MEDIA", "平台没有返回有效视频，请重新解析链接") from exc
+                cover_path = cover_path or media.cover
+                if media.duration:
+                    measured["duration"] = media.duration
+                if media.has_audio is not None:
+                    measured["has_audio"] = media.has_audio
+                if inspect and media.width and media.height:
+                    actual = str(media.height)
+                    measured["selected_quality"] = actual
+                    measured["dimensions"] = {**current.dimensions, actual: media.width}
             self.store.update(
                 job_id,
                 status=JobStatus.COMPLETED,
@@ -69,6 +97,7 @@ class TaskRunner:
                 cover_filename=cover_path.name if cover_path else None,
                 error_code=None,
                 error_message=None,
+                **measured,
             )
         except ExtractorError as exc:
             self.store.update(
@@ -171,14 +200,14 @@ class TaskRunner:
 
     def _obtain_audio(self, job_id: str, url: str, job_dir):
         current = self.store.get(job_id)
-        if current and current.platform.value == "upload":
+        if current and (current.video_filename or current.platform.value == "upload"):
             if not current.video_filename:
                 raise ExtractorError("OUTPUT_MISSING", "未找到本地视频文件")
             video_path = self.storage.resolve_artifact(
                 job_id, current.video_filename
             )
             return self.extractor.extract_local_audio(video_path, job_dir)
-        return self.extractor.download_audio(url, job_dir)
+        return self.extractor.download_audio(url, job_dir, **self._selection(current))
 
     def _restore_action(self, job_id: str, field: str, message: str) -> None:
         current = self.store.get(job_id)

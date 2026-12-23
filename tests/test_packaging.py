@@ -9,6 +9,8 @@ def test_spec_includes_frontend_and_brand_assets():
     assert '"assets"' in text
     assert '"vidparse.ico"' in text
     assert "app.desktop" in text
+    assert '"mcp_server.py"' in text
+    assert 'name="VIDPARSE-MCP"' in text
 
 
 def test_open_source_files_are_complete():
@@ -18,6 +20,8 @@ def test_open_source_files_are_complete():
         "SECURITY.md",
         "CHANGELOG.md",
         ".env.example",
+        "docs/mcp.md",
+        "docs/credits.md",
     ]
 
     assert all(Path(name).is_file() for name in required)

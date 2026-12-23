@@ -83,7 +83,7 @@ class WhisperTranscriber:
     def _render(model, audio_path: Path) -> TranscriptionResult:
         segments, _info = model.transcribe(
             str(audio_path),
-            language="zh",
+            language=None,
             vad_filter=True,
             condition_on_previous_text=False,
         )
@@ -100,9 +100,9 @@ class WhisperTranscriber:
         )
 
     def transcribe(self, audio_path: Path) -> TranscriptionResult:
-        if self._model is None:
-            self._model = self._load_model(self._device)
         try:
+            if self._model is None:
+                self._model = self._load_model(self._device)
             return self._render(self._model, audio_path)
         except RuntimeError as exc:
             lowered = str(exc).lower()

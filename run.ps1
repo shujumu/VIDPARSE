@@ -10,7 +10,16 @@ if (-not (Test-Path -LiteralPath $python)) {
 
 $browserJob = Start-Job -ScriptBlock {
     param($targetUrl)
-    Start-Sleep -Seconds 1
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        try {
+            $health = Invoke-RestMethod -Uri "$targetUrl/health" -TimeoutSec 2
+            if ($health.status -eq "ok") { break }
+        }
+        catch { }
+        Start-Sleep -Milliseconds 300
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($health.status -ne "ok") { return }
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = $targetUrl
     $startInfo.UseShellExecute = $true
@@ -18,7 +27,7 @@ $browserJob = Start-Job -ScriptBlock {
 } -ArgumentList $url
 
 try {
-    & $python -m uvicorn app.main:app --host $hostName --port $port
+    & $python -m uvicorn app.main:app --app-dir $PSScriptRoot --host $hostName --port $port
     exit $LASTEXITCODE
 }
 finally {

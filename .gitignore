@@ -8,10 +8,16 @@ __pycache__/
 data/
 *.db
 output/playwright/
+output/previous-env-*/
+outputs/VIDPARSE-*
+outputs/vidparse-film.png
+outputs/windows/
+outputs/windows-*/
 playwright-report/
 test-results/
 *.lnk
 *.log
+.env
 dist/
 build/
 *.spec.bak

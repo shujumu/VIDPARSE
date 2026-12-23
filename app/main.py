@@ -1,39 +1,28 @@
-from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import asynccontextmanager
 import ipaddress
+import mimetypes
 from pathlib import Path
 from urllib.parse import urlsplit
-import uuid
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from starlette.requests import Request
+from starlette.concurrency import run_in_threadpool
 
-from app.config import Settings, find_ffmpeg
-from app.domain import JobStatus, Platform
+from app.config import Settings
+from app.domain import Platform
 from app.douyin_cookies import CookieFileError, DouyinCookieStore, MAX_COOKIE_BYTES
-from app.extractor import YtDlpExtractor
-from app.job_store import JobRecord, JobStore
-from app.storage import Storage
-from app.task_runner import TaskRunner
-from app.transcription import WhisperTranscriber
-from app.url_parser import InputError, parse_input
+from app.job_store import JobRecord
+from app.service import JobError, VideoService, post_text, text_part
+from app.url_parser import SITES
 
 
 APP_DIR = Path(__file__).parent
-
-
-class InlineExecutor:
-    def submit(self, function, *args):
-        future = Future()
-        try:
-            future.set_result(function(*args))
-        except Exception as exc:
-            future.set_exception(exc)
-        return future
+# Windows can omit WebP from its system MIME registry.
+mimetypes.add_type("image/webp", ".webp")
 
 
 class CreateJobRequest(BaseModel):
@@ -44,17 +33,36 @@ class DownloadJobRequest(BaseModel):
     quality: str = Field(pattern=r"^(best|[1-9][0-9]{1,4})$")
 
 
-def job_payload(job: JobRecord) -> dict[str, object]:
+def job_payload(job: JobRecord, clips: list[JobRecord] | None = None) -> dict[str, object]:
     return {
         "id": job.id,
         "platform": job.platform.value,
         "status": job.status.value,
         "title": job.title,
+        "title_source": post_text(job)["title_source"],
         "author": job.author,
         "duration": job.duration,
         "description": job.description,
         "tags": job.tags,
         "qualities": job.qualities,
+        "dimensions": job.dimensions,
+        "entry_index": job.entry_index,
+        "has_audio": job.has_audio,
+        "extensions": {
+            key: Path(filename).suffix
+            for key, filename in (
+                ("video", job.video_filename), ("audio", job.audio_filename),
+                ("cover", job.cover_filename), ("transcript", job.transcript_filename),
+                ("srt", job.srt_filename),
+            ) if filename
+        },
+        "clips": [
+            {
+                "id": clip.id, "index": clip.entry_index, "duration": clip.duration,
+                "cover_url": f"/api/jobs/{clip.id}/cover" if clip.cover_filename else None,
+            }
+            for clip in clips or []
+        ],
         "selected_quality": job.selected_quality,
         "error_code": job.error_code,
         "error_message": job.error_message,
@@ -79,48 +87,25 @@ def create_app(
     settings: Settings | None = None, run_jobs_inline: bool = False
 ) -> FastAPI:
     settings = settings or Settings.from_env()
-    store = JobStore(settings.db_path)
-    storage = Storage(settings.artifacts_dir)
-    ffmpeg_path = find_ffmpeg(settings.ffmpeg_path)
+    service = VideoService(settings, run_jobs_inline=run_jobs_inline)
     cookie_store = DouyinCookieStore(settings.managed_douyin_cookies_file)
-    effective_cookie_file = settings.cookies_file
-    cookie_platform = None
-    if effective_cookie_file is None and cookie_store.configured:
-        effective_cookie_file = cookie_store.path
-        cookie_platform = Platform.DOUYIN
-    extractor = YtDlpExtractor(
-        ffmpeg_path,
-        effective_cookie_file,
-        cookie_platform=cookie_platform,
-    )
-    transcriber = WhisperTranscriber(
-        settings.whisper_model_dir, settings.whisper_model_name
-    )
-    executor = (
-        InlineExecutor()
-        if run_jobs_inline
-        else ThreadPoolExecutor(max_workers=settings.max_workers)
-    )
-    runner = TaskRunner(store, storage, extractor, executor, transcriber)
+    if settings.cookies_file is not None:
+        service.runner.extractor.set_cookie_file(settings.cookies_file)
+    elif cookie_store.configured:
+        service.runner.extractor.set_cookie_file(cookie_store.path, Platform.DOUYIN)
 
-    @asynccontextmanager
-    async def lifespan(_app: FastAPI):
-        store.initialize()
-        expired_job_ids = store.list_expired(settings.job_ttl_hours)
-        for job_id in expired_job_ids:
-            storage.delete_job(job_id)
-        store.delete_many(expired_job_ids)
-        yield
-        if isinstance(executor, ThreadPoolExecutor):
-            executor.shutdown(wait=True, cancel_futures=False)
+    app = FastAPI(title="视频素材解析", lifespan=service.lifespan)
 
-    app = FastAPI(title="视频素材解析", lifespan=lifespan)
-    app.state.store = store
-    app.state.storage = storage
-    app.state.runner = runner
+    @app.exception_handler(JobError)
+    async def job_error(_request: Request, exc: JobError):
+        return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
+    app.state.store = service.store
+    app.state.storage = service.storage
+    app.state.runner = service.runner
     app.state.cookie_store = cookie_store
     app.state.explicit_cookie_file = settings.cookies_file
-    app.state.ffmpeg_available = ffmpeg_path is not None
+    app.state.ffmpeg_available = service.ffmpeg_path is not None
     templates = Jinja2Templates(directory=APP_DIR / "templates")
     app.mount(
         "/static",
@@ -130,14 +115,22 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request):
-        return templates.TemplateResponse(request=request, name="index.html")
+        hours = settings.job_ttl_hours
+        return templates.TemplateResponse(
+            request=request, name="index.html",
+            context={
+                "sites": SITES,
+                "retention": f"{hours // 24} 天" if hours % 24 == 0 else f"{hours} 小时",
+                "max_upload_mb": round(settings.max_upload_bytes / 1024**2, 1),
+            },
+        )
 
     @app.get("/health")
     async def health():
         return {
             "status": "ok",
             "ffmpeg_available": app.state.ffmpeg_available,
-            "transcription_available": transcriber.is_available(),
+            "transcription_available": service.transcriber.is_available(),
         }
 
     @app.get("/api/settings/douyin-cookies")
@@ -199,146 +192,71 @@ def create_app(
         app.state.runner.extractor.set_cookie_file(None)
         return Response(status_code=204)
 
+    def details(job: JobRecord) -> dict[str, object]:
+        return job_payload(job, service.clips(job))
+
     @app.post("/api/jobs", status_code=202)
     async def create_job(request: CreateJobRequest):
-        try:
-            parsed = parse_input(request.input_text)
-        except InputError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        job_id = uuid.uuid4().hex
-        job = store.create(job_id, parsed.url, parsed.platform)
-        runner.submit_probe(job_id, parsed)
-        return job_payload(store.get(job_id) or job)
+        return details(service.create(request.input_text))
 
     @app.get("/api/jobs")
-    async def list_jobs():
-        return [job_payload(job) for job in store.list_recent()]
+    async def list_jobs(summary: bool = False):
+        records = [job_payload(job) for job in service.store.list_recent()]
+        if summary:
+            keys = (
+                "id", "platform", "status", "title", "duration", "created_at",
+                "entry_index", "cover_url", "video_url", "extensions", "error_message",
+            )
+            return [{key: item[key] for key in keys} for item in records]
+        return records
+
+    @app.post("/api/jobs/{job_id}/retry", status_code=202)
+    async def retry_job(job_id: str):
+        return details(service.retry(job_id))
 
     @app.post("/api/jobs/{job_id}/download", status_code=202)
     async def start_download(job_id: str, request: DownloadJobRequest):
-        job = store.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="任务不存在")
-        if job.status is not JobStatus.READY:
-            raise HTTPException(status_code=409, detail="任务当前不能开始下载")
-
-        allowed = {str(value) for value in job.qualities} or {"best"}
-        if request.quality not in allowed:
-            raise HTTPException(status_code=422, detail="所选清晰度不可用")
-        if not store.claim_download(job_id, request.quality):
-            raise HTTPException(status_code=409, detail="下载任务已经开始")
-
-        runner.submit_download(job_id, job.source_url, request.quality)
-        current = store.get(job_id)
-        assert current is not None
-        return job_payload(current)
-
-    def get_processable_job(job_id: str) -> JobRecord:
-        job = store.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="任务不存在")
-        if job.status not in {JobStatus.READY, JobStatus.COMPLETED}:
-            raise HTTPException(status_code=409, detail="任务当前不能处理")
-        return job
+        return details(service.download(job_id, request.quality))
 
     @app.post("/api/jobs/{job_id}/audio", status_code=202)
     async def start_audio(job_id: str):
-        job = get_processable_job(job_id)
-        if not store.claim_action(job_id, JobStatus.PROCESSING_AUDIO):
-            raise HTTPException(status_code=409, detail="音频任务已经开始")
-        store.update(job_id, audio_error=None)
-        runner.submit_audio(job_id, job.source_url)
-        current = store.get(job_id)
-        assert current is not None
-        return job_payload(current)
+        return details(service.process_audio(job_id))
 
     @app.post("/api/jobs/{job_id}/transcribe", status_code=202)
     async def start_transcription(job_id: str):
-        job = get_processable_job(job_id)
-        if not store.claim_action(job_id, JobStatus.TRANSCRIBING):
-            raise HTTPException(status_code=409, detail="文案任务已经开始")
-        store.update(job_id, transcription_error=None)
-        runner.submit_transcription(job_id, job.source_url)
-        current = store.get(job_id)
-        assert current is not None
-        return job_payload(current)
+        return details(service.process_audio(job_id, transcribe=True))
 
     @app.post("/api/uploads", status_code=201)
     async def upload_video(file: UploadFile):
-        original_name = file.filename or "upload.mp4"
-        suffix = Path(original_name).suffix.lower()
-        if suffix not in {".mp4", ".webm", ".mov", ".mkv"}:
-            raise HTTPException(status_code=415, detail="仅支持常见视频文件")
-
-        job_id = uuid.uuid4().hex
-        store.create(job_id, f"upload://{original_name}", Platform.UPLOAD)
-        job_dir = storage.create_job_dir(job_id)
-        destination = job_dir / f"video{suffix}"
-        size = 0
         try:
-            with destination.open("wb") as output:
-                while chunk := await file.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > settings.max_upload_bytes:
-                        raise HTTPException(
-                            status_code=413, detail="上传文件超过大小限制"
-                        )
-                    output.write(chunk)
-        except Exception:
-            destination.unlink(missing_ok=True)
-            raise
+            job = await run_in_threadpool(service.import_video, file.filename or "upload.mp4", file.file)
+            return details(job)
         finally:
             await file.close()
 
-        store.update(
-            job_id,
-            status=JobStatus.COMPLETED,
-            title=Path(original_name).stem,
-            video_filename=destination.name,
-        )
-        job = store.get(job_id)
-        assert job is not None
-        return job_payload(job)
-
     @app.get("/api/jobs/{job_id}")
     async def get_job(job_id: str):
-        job = store.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="任务不存在")
-        return job_payload(job)
+        return details(service.get(job_id))
+
+    @app.get("/api/jobs/{job_id}/text")
+    async def get_post_text(job_id: str):
+        return post_text(service.get(job_id))
+
+    @app.get("/api/jobs/{job_id}/text/{part}", response_class=PlainTextResponse)
+    async def download_post_text(job_id: str, part: Literal["title", "body"]):
+        return PlainTextResponse(text_part(service.get(job_id), part), headers={
+            "Content-Disposition": f'attachment; filename="{part}.txt"',
+            "X-Content-Type-Options": "nosniff",
+        })
 
     @app.delete("/api/jobs/{job_id}", status_code=204)
     async def delete_job(job_id: str):
-        if store.get(job_id) is None:
-            raise HTTPException(status_code=404, detail="任务不存在")
-        storage.delete_job(job_id)
-        store.delete(job_id)
+        service.delete(job_id)
         return Response(status_code=204)
 
     def artifact_response(job_id: str, kind: str) -> FileResponse:
-        job = store.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="任务不存在")
-        filename = {
-            "video": job.video_filename,
-            "audio": job.audio_filename,
-            "cover": job.cover_filename,
-            "transcript": job.transcript_filename,
-            "srt": job.srt_filename,
-        }.get(kind)
-        if not filename:
-            raise HTTPException(status_code=404, detail="文件不存在")
-        try:
-            path = storage.resolve_artifact(job_id, filename)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="非法文件路径") from exc
-        if not path.is_file():
-            raise HTTPException(status_code=404, detail="文件已过期")
-        return FileResponse(
-            path,
-            filename=path.name,
-            content_disposition_type="inline",
-        )
+        path = service.artifact(job_id, kind)
+        return FileResponse(path, headers={"X-Content-Type-Options": "nosniff"})
 
     @app.get("/api/jobs/{job_id}/video")
     async def download_video(job_id: str):

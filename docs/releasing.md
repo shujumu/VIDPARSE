@@ -3,14 +3,14 @@
 ## 发布前
 
 1. 更新 `pyproject.toml` 中版本号和 `CHANGELOG.md`。
-2. 在干净虚拟环境安装 `.[dev,desktop]`，运行：
+2. 在干净虚拟环境安装 `.[dev,desktop,transcription,mcp]`，运行以下命令。
 
    ```powershell
    python -m pytest -m "not live" -q
    python scripts\build_desktop.py
    ```
 
-3. 检查 Git 状态，确认没有 Cookie、数据库、视频、日志、模型、`build/` 或 `dist/` 被提交。
+3. 检查 Git 状态，确认没有 Cookie、数据库、个人视频、日志、模型、`build/` 或 `dist/` 被提交。仅保留测试用的合成短片。
 4. 在 GitHub Actions 手动触发 **Build Desktop Packages**，下载 Windows 与 macOS artifact。
 5. 为每个 ZIP 生成并发布 SHA-256：
 
@@ -28,6 +28,7 @@
 2. 运行 `VIDPARSE.exe`，确认独立窗口出现且首页可加载。
 3. 上传一个小视频，确认可预览；关闭窗口后确认本地服务端口和 `VIDPARSE.exe` 进程退出。
 4. 确认数据保存在 `%LOCALAPPDATA%\VIDPARSE`，而不是应用目录。
+5. 按 [MCP 接入说明](mcp.md) 在未打开桌面窗口时连接 `VIDPARSE-MCP.exe`。检查工具列表、导入、标题与正文、导出和重启后任务状态。发布前核对随包第三方程序的许可证与源代码提供要求。
 
 ### macOS
 

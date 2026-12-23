@@ -3,11 +3,12 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.domain import JobStatus, Platform
+from app.domain import JobStatus, MediaMetadata, Platform
 from app.main import create_app
 from app.transcription import TranscriptionResult, TranscriptSegment
 
 
+SAMPLE_CLIP = (Path(__file__).parent / "fixtures" / "one-second.mp4").read_bytes()
 DOUYIN_COOKIE_BYTES = (
     "# Netscape HTTP Cookie File\n"
     ".douyin.com\tTRUE\t/\tTRUE\t0\tttwid\tvalue\n"
@@ -19,18 +20,9 @@ COOKIE_MANAGEMENT_HEADERS = {"X-VIDPARSE-Request": "local-ui"}
 def make_selectable_app(tmp_path: Path, qualities: list[int]):
     app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
     selected: list[str] = []
-    app.state.runner.extractor.probe = lambda _parsed: type(
-        "Metadata",
-        (),
-        {
-            "title": "示例",
-            "author": "作者",
-            "duration": 3,
-            "qualities": qualities,
-            "description": "示例简介",
-            "tags": ["示例标签"],
-        },
-    )()
+    app.state.runner.extractor.probe = lambda _parsed: MediaMetadata(
+        "示例", "作者", 3, None, qualities, "示例简介", ["示例标签"]
+    )
 
     def fake_download(_url, job_dir, quality="best"):
         selected.append(quality)
@@ -348,7 +340,7 @@ def test_delete_job_removes_record_and_artifacts(tmp_path: Path):
     with TestClient(app) as client:
         job = client.post(
             "/api/uploads",
-            files={"file": ("clip.mp4", b"video", "video/mp4")},
+            files={"file": ("clip.mp4", SAMPLE_CLIP, "video/mp4")},
         ).json()
         job_dir = app.state.storage.artifacts_dir / job["id"]
 
@@ -390,14 +382,14 @@ def test_local_video_upload_is_saved_as_completed_job(tmp_path: Path):
     with TestClient(app) as client:
         response = client.post(
             "/api/uploads",
-            files={"file": ("clip.mp4", b"video", "video/mp4")},
+            files={"file": ("clip.mp4", SAMPLE_CLIP, "video/mp4")},
         )
         assert response.status_code == 201
         payload = response.json()
         assert payload["status"] == "completed"
         assert payload["platform"] == "upload"
         downloaded = client.get(payload["video_url"])
-        assert downloaded.content == b"video"
+        assert downloaded.content == SAMPLE_CLIP
 
 
 def test_local_upload_can_extract_audio(tmp_path: Path):
@@ -412,7 +404,7 @@ def test_local_upload_can_extract_audio(tmp_path: Path):
     with TestClient(app) as client:
         uploaded = client.post(
             "/api/uploads",
-            files={"file": ("clip.mp4", b"video", "video/mp4")},
+            files={"file": ("clip.mp4", SAMPLE_CLIP, "video/mp4")},
         ).json()
         response = client.post(f"/api/jobs/{uploaded['id']}/audio")
         payload = response.json()
@@ -432,6 +424,52 @@ def test_upload_rejects_unsupported_extension(tmp_path: Path):
     assert response.status_code == 415
 
 
+def test_film_has_image_content_type_and_a_bundled_fallback(tmp_path: Path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    with TestClient(app) as client:
+        page = client.get("/").text
+        film = client.get("/static/film.webp")
+        backup = client.get("/static/reel.jpg")
+    assert film.headers["content-type"] == "image/webp"
+    assert film.content[:4] == b"RIFF" and film.content[8:12] == b"WEBP"
+    assert backup.headers["content-type"] == "image/jpeg"
+    assert backup.content.startswith(b"\xff\xd8")
+    assert '/static/film.webp?v=' in page and 'data-fallback="/static/reel.jpg' in page
+
+
+def test_post_text_is_available_without_video_and_keeps_line_breaks(tmp_path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    body = "正文第一行\n第二行 🏔️ #风景 <script>原文</script>"
+    app.state.runner.extractor.probe = lambda _: MediaMetadata(
+        "作品标题", "作者", 11, None, [720], body, ["风景"]
+    )
+    with TestClient(app) as client:
+        job = client.post("/api/jobs", json={"input_text": "https://www.douyin.com/video/123"}).json()
+        assert job["status"] == "ready" and job["video_url"] is None
+        base = "/api/jobs/" + job["id"] + "/text"
+        assert client.get(base).json() == {
+            "title": "作品标题", "title_source": "platform", "body": body, "tags": ["风景"]
+        }
+        for name, value in (("title", "作品标题"), ("body", body)):
+            file = client.get(base + "/" + name)
+            assert file.text == value
+            assert "attachment" in file.headers["content-disposition"]
+            assert file.headers["content-type"].startswith("text/plain")
+        assert client.get(base + "/cookies").status_code == 422
+        assert client.get("/api/jobs/bad/text").status_code == 404
+
+
+def test_missing_post_body_is_not_replaced_by_transcript(tmp_path):
+    app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
+    app.state.runner.extractor.probe = lambda _: MediaMetadata("标题", "作者", 12, None)
+    with TestClient(app) as client:
+        job = client.post("/api/jobs", json={"input_text": "https://www.douyin.com/video/123"}).json()
+        app.state.store.update(job["id"], transcript="语音字幕")
+        url = "/api/jobs/" + job["id"] + "/text"
+        assert client.get(url).json()["body"] is None
+        assert client.get(url + "/body").status_code == 404
+
+
 def test_homepage_contains_tool_controls(tmp_path: Path):
     app = create_app(Settings(data_dir=tmp_path), run_jobs_inline=True)
     with TestClient(app) as client:
@@ -443,6 +481,8 @@ def test_homepage_contains_tool_controls(tmp_path: Path):
     assert 'id="result-panel"' in response.text
     assert 'id="quality-options"' in response.text
     assert 'id="quality-download"' in response.text
+    assert 'id="extract-title"' in response.text
+    assert 'id="extract-body"' in response.text
     assert 'id="audio-download"' in response.text
     assert 'id="transcribe-button"' in response.text
     assert 'id="transcript-output"' in response.text
@@ -461,7 +501,7 @@ def test_homepage_contains_tool_controls(tmp_path: Path):
     assert "高级选项" in response.text
     assert "Cookie 仅保存在本机" in response.text
     assert "下载所选画质" in response.text
-    assert '<link rel="icon" href="data:,">' in response.text
+    assert '<link rel="icon" href="/static/brand.svg">' in response.text
 
 
 def test_frontend_handles_login_required_cookie_retry(tmp_path: Path):

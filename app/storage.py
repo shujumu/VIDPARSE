@@ -14,23 +14,27 @@ class Storage:
         if not job_id or any(char not in allowed for char in job_id):
             raise ValueError("非法任务 ID")
 
-    def create_job_dir(self, job_id: str) -> Path:
+    def _job_dir(self, job_id: str) -> Path:
         self._validate_job_id(job_id)
         path = self.artifacts_dir / job_id
+        if path.resolve() != path:
+            raise ValueError("非法任务目录")
+        return path
+
+    def create_job_dir(self, job_id: str) -> Path:
+        path = self._job_dir(job_id)
         path.mkdir(parents=True, exist_ok=True)
         return path
 
     def resolve_artifact(self, job_id: str, filename: str) -> Path:
-        self._validate_job_id(job_id)
-        job_dir = (self.artifacts_dir / job_id).resolve()
+        job_dir = self._job_dir(job_id)
         candidate = (job_dir / filename).resolve()
         if candidate.parent != job_dir:
             raise ValueError("非法文件路径")
         return candidate
 
     def delete_job(self, job_id: str) -> bool:
-        self._validate_job_id(job_id)
-        job_dir = (self.artifacts_dir / job_id).resolve()
+        job_dir = self._job_dir(job_id)
         if not job_dir.is_dir():
             return False
         shutil.rmtree(job_dir)
