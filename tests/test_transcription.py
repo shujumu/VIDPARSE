@@ -42,7 +42,7 @@ def test_transcriber_falls_back_to_cpu_when_cuda_runtime_is_missing(tmp_path: Pa
             vad_filter,
             condition_on_previous_text,
         ):
-            assert language == "zh"
+            assert language is None
             assert vad_filter is True
             assert condition_on_previous_text is False
             if self.device == "cuda":
@@ -67,6 +67,25 @@ def test_transcriber_falls_back_to_cpu_when_cuda_runtime_is_missing(tmp_path: Pa
     assert result.segments == [
         transcription.TranscriptSegment(0.0, 1.25, "识别结果")
     ]
+    assert devices == ["cuda", "cpu"]
+
+
+def test_transcriber_falls_back_during_model_initialization(tmp_path: Path):
+    devices = []
+
+    class Model:
+        def transcribe(self, *_args, **kwargs):
+            assert kwargs["language"] is None
+            return iter([transcription.TranscriptSegment(0.0, 1.0, "testing")]), None
+
+    def factory(_name, **options):
+        devices.append(options["device"])
+        if options["device"] == "cuda":
+            raise RuntimeError("CUDA driver not found")
+        return Model()
+
+    transcriber = WhisperTranscriber(tmp_path, model_factory=factory)
+    assert transcriber.transcribe(tmp_path / "audio.m4a").text == "testing"
     assert devices == ["cuda", "cpu"]
 
 

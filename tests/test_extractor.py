@@ -26,9 +26,9 @@ class FakeYdl:
         return self.info
 
 
-def test_format_selector_uses_best_muxable_fallback():
-    assert format_selector("best") == "bv*+ba/b"
-    assert format_selector("720") == "bv*[height<=720]+ba/b[height<=720]"
+def test_format_selector_respects_the_requested_height_including_silent_video():
+    assert format_selector("best") == "bv*+ba/b/bv"
+    assert format_selector("720") == "bv*[height=720]+ba/b[height=720]/bv[height=720]"
 
 
 def test_probe_maps_metadata_and_unique_qualities():
@@ -59,8 +59,36 @@ def test_probe_maps_metadata_and_unique_qualities():
     assert metadata.qualities == [1080, 720]
 
 
+@pytest.mark.parametrize("platform", [Platform.X, Platform.TIKTOK, Platform.INSTAGRAM])
+def test_caption_only_posts_distinguish_body_from_generated_label(platform):
+    info = {
+        "title": "Post by user",
+        "description": "第一行\n正文和话题 #视频",
+        "formats": [{"vcodec": "avc1", "height": 720}],
+    }
+    extractor = YtDlpExtractor(ydl_factory=lambda options: FakeYdl(options, info))
+    metadata = extractor.probe(ParsedInput("https://example.com/video", platform))
+    assert metadata.title_source == "body"
+    assert metadata.title == "第一行"
+    assert metadata.description == info["description"]
+
+
+def test_clips_inherit_the_post_caption_when_it_is_missing_from_the_entry():
+    info = {
+        "description": "帖子正文",
+        "entries": [
+            {"title": "Video 1", "formats": [{"vcodec": "avc1", "height": 720}]},
+            {"title": "Video 2", "description": "单段说明", "formats": [{"vcodec": "avc1", "height": 720}]},
+        ],
+    }
+    extractor = YtDlpExtractor(ydl_factory=lambda options: FakeYdl(options, info))
+    clip = extractor.probe(ParsedInput("https://x.com/u/status/1", Platform.X))
+    assert clip.title == clip.description == "帖子正文"
+    assert clip.siblings[0].description == "单段说明"
+
+
 def test_download_writes_video_with_task_scoped_name(tmp_path: Path):
-    info = {"title": "示例", "formats": []}
+    info = {"title": "示例", "formats": [{"ext": "mp4"}]}
     extractor = YtDlpExtractor(ydl_factory=lambda options: FakeYdl(options, info))
 
     path = extractor.download("https://b23.tv/abc", tmp_path)
@@ -69,7 +97,7 @@ def test_download_writes_video_with_task_scoped_name(tmp_path: Path):
 
 
 def test_download_audio_writes_audio_with_task_scoped_name(tmp_path: Path):
-    info = {"title": "示例", "formats": []}
+    info = {"title": "示例", "formats": [{"ext": "mp4"}]}
     captured = {}
 
     def factory(options):
@@ -122,7 +150,7 @@ def test_probe_uses_cookie_snapshot_without_writing_back(tmp_path: Path):
     original = "# Netscape HTTP Cookie File\n.douyin.com\tTRUE\t/\tTRUE\t0\tttwid\tvalue\n"
     cookie_file.write_text(original, encoding="utf-8")
     captured = {}
-    info = {"title": "示例", "formats": []}
+    info = {"title": "示例", "formats": [{"ext": "mp4"}]}
 
     def factory(options):
         captured.update(options)
@@ -149,7 +177,7 @@ def test_managed_cookie_is_not_used_for_bilibili(tmp_path: Path):
     cookie_file = tmp_path / "douyin-cookies.txt"
     cookie_file.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
     captured = {}
-    info = {"title": "示例", "formats": []}
+    info = {"title": "示例", "formats": [{"ext": "mp4"}]}
 
     def factory(options):
         captured.update(options)
@@ -170,7 +198,7 @@ def test_inflight_cookie_snapshot_cannot_recreate_deleted_source(tmp_path: Path)
     cookie_file = tmp_path / "douyin-cookies.txt"
     cookie_file.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
     captured_snapshot = None
-    info = {"title": "示例", "formats": []}
+    info = {"title": "示例", "formats": [{"ext": "mp4"}]}
 
     def factory(options):
         nonlocal captured_snapshot

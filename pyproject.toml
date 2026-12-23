@@ -4,24 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "video-link-downloader"
-version = "0.1.0"
+version = "0.3.0"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115,<1",
   "uvicorn[standard]>=0.30,<1",
   "jinja2>=3.1,<4",
   "python-multipart>=0.0.20,<1",
-  "yt-dlp>=2025.1.15",
+  "yt-dlp[default]>=2026.12.12",
 ]
 
 [project.optional-dependencies]
+mcp = ["mcp>=2.4,<3"]
 dev = [
   "httpx>=0.28,<1",
+  "imageio-ffmpeg>=0.6,<1",
   "pytest>=8.3,<9",
   "pytest-asyncio>=0.25,<2",
 ]
 transcription = [
   "faster-whisper>=1.1,<2",
+  # faster-whisper 1.x passes metadata_errors to av.open, removed in PyAV 19.
+  "av>=11,<19",
 ]
 desktop = [
   "pywebview>=5.4,<7",
@@ -31,6 +35,7 @@ desktop = [
 
 [project.scripts]
 vidparse-desktop = "app.desktop:main"
+vidparse-mcp = "app.mcp_server:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -41,7 +46,7 @@ filterwarnings = [
 ]
 
 [tool.setuptools.package-data]
-app = ["templates/*.html", "static/*.css", "static/*.js"]
+app = ["templates/*.html", "static/*.css", "static/*.js", "static/*.svg", "static/*.webp", "static/*.jpg"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

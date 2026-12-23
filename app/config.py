@@ -95,7 +95,5 @@ def find_ffmpeg(configured: str | None) -> str | None:
     bundled = packaged_ffmpeg()
     if bundled is not None:
         return str(bundled)
-    imageio_binary = imageio_ffmpeg_executable()
-    if imageio_binary is not None:
-        return str(imageio_binary)
-    return shutil.which("ffmpeg")
+    binary = shutil.which("ffmpeg") or imageio_ffmpeg_executable()
+    return str(binary) if binary else None

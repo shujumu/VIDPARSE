@@ -1,10 +1,12 @@
+from collections.abc import Callable
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
 
-from app.domain import JobStatus, Platform
+from app.domain import JobStatus, MediaMetadata, Platform
 
 
 @dataclass(frozen=True)
@@ -20,6 +22,11 @@ class JobRecord:
     tags: list[str]
     qualities: list[int]
     selected_quality: str | None
+    dimensions: dict[str, int]
+    group_id: str | None
+    entry_index: int | None
+    media_id: str | None
+    has_audio: bool | None
     video_filename: str | None
     audio_filename: str | None
     transcript: str | None
@@ -33,17 +40,21 @@ class JobRecord:
     error_message: str | None
     created_at: str
     updated_at: str
+    title_source: str | None = None
 
 
 class JobStore:
     _UPDATABLE_FIELDS = {
         "status",
         "title",
+        "title_source",
         "author",
         "duration",
         "description",
         "tags",
         "qualities",
+        "dimensions",
+        "has_audio",
         "selected_quality",
         "video_filename",
         "audio_filename",
@@ -69,6 +80,7 @@ class JobStore:
 
     def initialize(self) -> None:
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS jobs (
@@ -112,6 +124,12 @@ class JobStore:
                     "ALTER TABLE jobs ADD COLUMN audio_filename TEXT"
                 )
             for name, definition in (
+                ("title_source", "TEXT"),
+                ("dimensions", "TEXT NOT NULL DEFAULT '{}'"),
+                ("group_id", "TEXT"),
+                ("entry_index", "INTEGER"),
+                ("media_id", "TEXT"),
+                ("has_audio", "INTEGER"),
                 ("description", "TEXT"),
                 ("tags", "TEXT NOT NULL DEFAULT '[]'"),
                 ("transcript", "TEXT"),
@@ -158,6 +176,8 @@ class JobStore:
             fields["status"] = fields["status"].value
         if "qualities" in fields:
             fields["qualities"] = json.dumps(fields["qualities"])
+        if "dimensions" in fields:
+            fields["dimensions"] = json.dumps(fields["dimensions"])
         if "tags" in fields:
             fields["tags"] = json.dumps(fields["tags"], ensure_ascii=False)
         if "transcript_segments" in fields:
@@ -172,6 +192,92 @@ class JobStore:
                 f"UPDATE jobs SET {assignments} WHERE id = ?",
                 values,
             )
+
+    def finish_probe(
+        self, job_id: str, variants: list[tuple[str, MediaMetadata, str | None]]
+    ) -> None:
+        """Publish the clips together. Each clip owns its files and action state."""
+        now = datetime.now(timezone.utc).isoformat()
+        group_id = job_id if len(variants) > 1 else None
+        with self._connect() as connection:
+            for clip_id, media, cover in variants:
+                if clip_id != job_id:
+                    connection.execute(
+                        """
+                        INSERT INTO jobs (id, source_url, platform, status, created_at, updated_at)
+                        SELECT ?, source_url, platform, status, created_at, ? FROM jobs WHERE id = ?
+                        """,
+                        (clip_id, now, job_id),
+                    )
+                connection.execute(
+                    """
+                    UPDATE jobs SET status = ?, title = ?, title_source = ?, author = ?, duration = ?,
+                        description = ?, tags = ?, qualities = ?, dimensions = ?,
+                        group_id = ?, entry_index = ?, media_id = ?, cover_filename = ?, has_audio = ?,
+                        error_code = NULL, error_message = NULL, updated_at = ? WHERE id = ?
+                    """,
+                    (
+                        JobStatus.READY, media.title, media.title_source, media.author, media.duration,
+                        media.description, json.dumps(media.tags, ensure_ascii=False),
+                        json.dumps(media.qualities), json.dumps(media.dimensions),
+                        group_id, media.entry_index, media.media_id,
+                        cover, media.has_audio, now, clip_id,
+                    ),
+                )
+
+    def clips(self, group_id: str) -> list[JobRecord]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM jobs WHERE group_id = ? ORDER BY entry_index", (group_id,)
+            ).fetchall()
+        return [self._record_from_row(row) for row in rows]
+
+    @contextmanager
+    def session(self):
+        """Only recover jobs when no other process is using this task directory."""
+        self.initialize()
+        # A shared read lock on a separate SQLite file leaves jobs.db writable.
+        # The OS releases it on exit, including a client killing its stdio server.
+        with closing(sqlite3.connect(self.db_path.with_suffix(".lock"), timeout=0)) as lock:
+            try:
+                lock.execute("BEGIN EXCLUSIVE")
+            except sqlite3.OperationalError as exc:
+                if exc.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                    raise
+            else:
+                self.recover_interrupted()
+                lock.commit()
+            lock.execute("PRAGMA busy_timeout=10000")
+            lock.execute("BEGIN")
+            lock.execute("SELECT count(*) FROM sqlite_schema").fetchone()
+            yield
+
+    def recover_interrupted(self) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                """
+                UPDATE jobs SET status = CASE
+                    WHEN video_filename IS NOT NULL THEN 'completed'
+                    WHEN status IN ('queued', 'parsing') THEN 'failed'
+                    ELSE 'ready' END,
+                    error_code = 'INTERRUPTED',
+                    error_message = '上次处理已中断，请重试或重新导入视频',
+                    updated_at = ?
+                WHERE status NOT IN ('completed', 'ready', 'failed')
+                """,
+                (datetime.now(timezone.utc).isoformat(),),
+            )
+
+    def claim_retry(self, job_id: str) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE jobs SET status = 'queued', error_code = NULL, error_message = NULL,
+                    updated_at = ? WHERE id = ? AND status = 'failed' AND platform != 'upload'
+                """,
+                (datetime.now(timezone.utc).isoformat(), job_id),
+            )
+        return cursor.rowcount == 1
 
     def claim_download(self, job_id: str, quality: str) -> bool:
         now = datetime.now(timezone.utc).isoformat()
@@ -210,12 +316,18 @@ class JobStore:
             platform=Platform(row["platform"]),
             status=JobStatus(row["status"]),
             title=row["title"],
+            title_source=row["title_source"],
             author=row["author"],
             duration=row["duration"],
             description=row["description"],
             tags=json.loads(row["tags"]),
             qualities=json.loads(row["qualities"]),
             selected_quality=row["selected_quality"],
+            dimensions=json.loads(row["dimensions"]),
+            group_id=row["group_id"],
+            entry_index=row["entry_index"],
+            media_id=row["media_id"],
+            has_audio=bool(row["has_audio"]) if row["has_audio"] is not None else None,
             video_filename=row["video_filename"],
             audio_filename=row["audio_filename"],
             transcript=row["transcript"],
@@ -250,11 +362,17 @@ class JobStore:
             ).fetchall()
         return [row["id"] for row in rows]
 
-    def delete(self, job_id: str) -> bool:
+    def delete(
+        self, job_id: str, *, idle_only: bool = False,
+        cleanup: Callable[[str], bool] | None = None,
+    ) -> bool:
+        sql = "DELETE FROM jobs WHERE id = ?"
+        if idle_only:
+            sql += " AND status IN ('ready', 'completed', 'failed')"
         with self._connect() as connection:
-            cursor = connection.execute(
-                "DELETE FROM jobs WHERE id = ?", (job_id,)
-            )
+            cursor = connection.execute(sql, (job_id,))
+            if cursor.rowcount and cleanup:
+                cleanup(job_id)
         return cursor.rowcount == 1
 
     def claim_action(self, job_id: str, target_status: JobStatus) -> bool:
@@ -267,7 +385,7 @@ class JobStore:
         with self._connect() as connection:
             cursor = connection.execute(
                 """
-                UPDATE jobs SET status = ?, updated_at = ?
+                UPDATE jobs SET status = ?, updated_at = ?, error_code = NULL, error_message = NULL
                 WHERE id = ? AND status IN (?, ?)
                 """,
                 (

@@ -1,133 +1,240 @@
+{% macro icon(name, extra='') -%}
+<svg class="icon {{ extra }}" aria-hidden="true"><use href="/static/icons.svg#{{ name }}"></use></svg>
+{%- endmacro %}
+{% macro brand(name) -%}
+<svg class="platform-icon {{ name }}" aria-hidden="true"><use href="/static/platforms.svg#{{ name }}"></use></svg>
+{%- endmacro -%}
 <!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <link rel="icon" href="data:,">
-  <title>视频素材解析</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <meta name="theme-color" content="#edf4ff">
+  <link rel="icon" href="/static/brand.svg">
+  <title>VIDPARSE · 视频提取器</title>
+  <link rel="stylesheet" href="/static/styles.css?v=0.3.0">
+  <script src="/static/app.js?v=0.3.0" defer></script>
 </head>
 <body>
   <header class="app-header">
     <div class="header-inner">
-      <strong>视频素材解析</strong>
-      <span>抖音 · B 站</span>
+      <a class="wordmark" href="/" aria-label="VIDPARSE 首页">
+        <img src="/static/brand.svg" alt="" width="42" height="35">VIDPARSE
+      </a>
+      <nav aria-label="工具">
+        <span id="connection" hidden><i></i><span>本机运行</span></span>
+        <button data-open="help-dialog" aria-label="使用帮助">{{ icon('help') }}<span>使用帮助</span></button>
+        <button data-open="settings-dialog" aria-label="设置" title="设置">{{ icon('settings') }}</button>
+      </nav>
     </div>
   </header>
-
   <main>
-    <section class="input-band" aria-labelledby="tool-title">
-      <div class="content-width">
-        <h1 id="tool-title">解析视频链接</h1>
-        <label for="source-input">视频链接或分享文案</label>
-        <textarea id="source-input" rows="4" placeholder="粘贴抖音或 B 站链接"></textarea>
-        <div class="input-actions">
-          <span id="platform-hint" aria-live="polite">支持公开可访问的视频</span>
-          <button id="parse-button" type="button">开始解析</button>
-        </div>
+    <section class="intro" aria-labelledby="tool-title">
+      <div>
+        <h1 id="tool-title">视频提取器</h1>
+        <p><span>粘贴分享链接，</span>提取视频、文案与字幕</p>
+      </div>
+      <img class="film" src="/static/film.webp?v=2" data-fallback="/static/reel.jpg"
+           alt="" width="1983" height="793" fetchpriority="high">
+    </section>
 
-        <div class="upload-row">
-          <label for="video-file">本地视频</label>
-          <input id="video-file" type="file" accept="video/mp4,video/webm,video/quicktime,video/x-matroska">
-          <button id="upload-button" class="secondary-button" type="button">上传视频</button>
-        </div>
-
-        <details class="advanced-settings">
-          <summary>高级选项</summary>
-          <div class="cookie-settings" aria-label="抖音访问授权">
-            <div>
-              <strong>抖音 Cookie（可选）</strong>
-              <span id="cookie-status">正在检查</span>
-              <small>仅在抖音要求登录时使用。Cookie 仅保存在本机，可随时删除。</small>
-            </div>
-            <div class="cookie-settings-actions">
-              <button id="cookie-import" class="secondary-button" type="button" hidden>导入</button>
-              <button id="cookie-delete" class="danger-button" type="button" hidden>删除</button>
-              <input id="cookie-file" type="file" accept=".txt,text/plain" hidden>
-            </div>
+    <section class="surface composer" aria-label="添加视频">
+      <div class="tabs" role="tablist" aria-label="视频来源">
+        <button id="link-tab" role="tab" aria-selected="true" aria-controls="link-panel">{{ icon('link') }}链接解析</button>
+        <button id="file-tab" role="tab" aria-selected="false" aria-controls="file-panel" tabindex="-1">{{ icon('folder') }}本地导入</button>
+      </div>
+      <div id="link-panel" role="tabpanel" aria-labelledby="link-tab">
+        <div class="entry-row">
+          <div class="source-box">
+            {{ icon('link', 'prefix') }}
+            <textarea id="source-input" rows="1" maxlength="4096" enterkeyhint="go" aria-label="视频链接或分享文案" placeholder="粘贴视频链接或分享文案" spellcheck="false"></textarea>
+            <button id="paste-button">{{ icon('clipboard') }}粘贴</button>
+            <button id="clear-button" aria-label="清空链接" title="清空链接" hidden>{{ icon('close') }}</button>
           </div>
-        </details>
-      </div>
-    </section>
-
-    <section id="status-panel" class="status-band" hidden>
-      <div class="content-width status-row">
-        <progress id="task-progress" max="100" value="10"></progress>
-        <span id="status-text" aria-live="polite"></span>
-      </div>
-    </section>
-
-    <section id="error-panel" class="error-band" hidden>
-      <div class="content-width">
-        <strong>解析失败</strong>
-        <p id="error-text"></p>
-        <div id="cookie-error-actions" class="cookie-error-actions" hidden>
-          <span>抖音要求登录。你可以继续匿名尝试，或使用本机 Cookie 高级授权。Cookie 属于敏感凭据，请勿分享。</span>
-          <button id="cookie-error-import" class="secondary-button" type="button">导入 Cookie 并重试</button>
+          <button id="parse-button" class="primary"><span>开始解析</span>{{ icon('arrow') }}</button>
+        </div>
+        <div class="platforms" aria-label="支持的平台">
+          {% for key, site in sites.items() %}
+          {% if loop.index <= 7 %}
+          <button class="platform" data-site="{{ key }}" aria-label="{{ site.name }}链接说明" title="{{ site.name }} · {{ site.description }}">
+            {{ brand(key) }}<span>{{ site.name }}</span>
+          </button>
+          {% endif %}
+          {% endfor %}
+          <button class="all-platforms" data-open="platform-dialog">全部平台{{ icon('right') }}</button>
         </div>
       </div>
+      <div id="file-panel" role="tabpanel" aria-labelledby="file-tab" hidden>
+        <div class="entry-row">
+          <label for="video-file" id="file-drop">
+            {{ icon('upload') }}<span><strong id="file-name">点击选择或拖入视频</strong>
+            <small id="file-info">MP4、WebM、MOV、MKV · 单个文件不超过 {{ '%g'|format(max_upload_mb) }} MB</small></span>
+            <input id="video-file" type="file" accept=".mp4,.webm,.mov,.mkv" data-max-mb="{{ max_upload_mb }}">
+          </label>
+          <button id="upload-button" class="primary">导入视频{{ icon('arrow') }}</button>
+        </div>
+      </div>
+      <p id="input-message" role="alert" hidden></p>
     </section>
 
-    <section id="result-panel" class="result-band" hidden>
-      <div id="result-grid" class="content-width result-grid">
-        <div id="media-viewer" class="media-viewer" hidden>
-          <video id="video-preview" controls preload="metadata"></video>
+    <section id="status-panel" class="surface notice" role="status" hidden>
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="status-text"></span>
+      <button class="link-action" id="background">后台继续</button>
+    </section>
+
+    <section id="error-panel" class="surface notice" role="alert" hidden>
+      {{ icon('alert') }}
+      <div class="notice-body">
+        <strong id="error-title">解析失败</strong>
+        <p id="error-text"></p>
+        <div id="cookie-error-actions" hidden>
+          <p>抖音需要有效授权。只导入你自己的抖音 Cookie，文件仅保存在本机。</p>
+          <button id="cookie-error-import" class="link-action">导入 Cookie 并重试</button>
+        </div>
+      </div>
+      <button id="retry" class="secondary" hidden>{{ icon('retry') }}重试</button>
+      <button id="dismiss-error" class="icon-button" aria-label="关闭提示">{{ icon('close') }}</button>
+    </section>
+
+    <section id="result-panel" aria-labelledby="result-title" hidden>
+      <div class="section-head">
+        <h2 id="result-title">解析结果</h2>
+        <button id="close-result" class="link-action">{{ icon('close') }}收起结果</button>
+      </div>
+      <div class="surface result-grid">
+        <div class="viewer-column">
+          <div class="viewer" id="media-viewer">
+            <img id="cover-preview" alt="视频封面" hidden>
+            <video id="video-preview" controls playsinline preload="metadata" hidden></video>
+            <div id="no-preview">{{ icon('video') }}<span>下载后可预览</span></div>
+            <span id="video-duration" class="timecode" hidden></span>
+          </div>
+          <div id="clips" aria-label="选择视频片段" hidden></div>
         </div>
         <div class="media-details">
-          <p id="platform-label" class="eyebrow"></p>
-          <h2 id="video-title"></h2>
-          <dl>
-            <div><dt>作者</dt><dd id="video-author">-</dd></div>
-            <div><dt>时长</dt><dd id="video-duration">-</dd></div>
-            <div><dt>简介</dt><dd id="video-description">-</dd></div>
-            <div><dt>标签</dt><dd id="video-tags">-</dd></div>
-            <div id="quality-row">
-              <dt>清晰度</dt>
-              <dd>
-                <div id="quality-options" class="quality-options" role="radiogroup" aria-label="选择下载清晰度"></div>
-                <span id="selected-quality" hidden></span>
-              </dd>
-            </div>
-          </dl>
-          <div class="download-actions">
-            <button id="quality-download" type="button" hidden>下载所选画质</button>
-            <a id="video-download" class="primary-action" download hidden>下载视频</a>
-            <a id="cover-download" class="secondary-action" download hidden>下载封面</a>
-            <button id="audio-extract" class="secondary-button" type="button" hidden>提取音频</button>
-            <a id="audio-download" class="secondary-action" download hidden>下载音频</a>
-            <button id="transcribe-button" class="secondary-button" type="button" hidden>提取语音文案</button>
-            <button id="delete-job" class="danger-button" type="button">删除任务</button>
+          <div class="result-byline">
+            <span id="platform-label"></span>
+            <span id="video-author"></span>
+            <button id="delete-job" class="icon-button" title="删除任务" aria-label="删除当前任务">{{ icon('trash') }}</button>
           </div>
+          <h3 id="video-title"></h3>
+          <p id="clip-info" hidden></p>
+          <div id="text-tools">
+            <button id="extract-title" aria-haspopup="dialog">{{ icon('title') }}<span>提取标题</span></button>
+            <button id="extract-body" aria-haspopup="dialog">{{ icon('paragraph') }}<span>提取正文</span></button>
+          </div>
+          <div id="quality-row">
+            <span>画质</span>
+            <div id="quality-options" role="radiogroup" aria-label="选择下载清晰度"></div>
+            <span id="selected-quality" hidden></span>
+          </div>
+          <div class="download-actions">
+            <button id="quality-download" class="primary" title="下载所选画质">{{ icon('download') }}下载视频</button>
+            <a id="video-download" class="primary" download hidden>{{ icon('download') }}保存视频</a>
+            <a id="cover-download" class="secondary" download hidden>{{ icon('image') }}保存封面</a>
+          </div>
+          <div id="aux-actions">
+            <button id="audio-extract">{{ icon('audio') }}<span>提取音频</span></button>
+            <a id="audio-download" download hidden>{{ icon('download') }}保存音频</a>
+            <button id="transcribe-button">{{ icon('captions') }}<span>提取字幕</span></button>
+          </div>
+          <p id="audio-note" class="muted" hidden></p>
           <p id="audio-error" class="action-error" hidden></p>
           <p id="transcription-error" class="action-error" hidden></p>
-          <div id="transcript-panel" class="transcript-panel" hidden>
-            <label for="transcript-output">语音文案</label>
-            <textarea id="transcript-output" rows="10" readonly></textarea>
-            <div class="transcript-actions">
-              <button id="copy-transcript" class="secondary-button" type="button">复制全文</button>
-              <a id="transcript-download" class="secondary-action" download>下载 TXT</a>
-              <a id="srt-download" class="secondary-action" download hidden>下载 SRT</a>
-            </div>
+          <p id="result-message" role="status" hidden></p>
+        </div>
+        <div id="transcript-panel" hidden>
+          <label for="transcript-output">语音文案</label>
+          <textarea id="transcript-output" rows="8" readonly></textarea>
+          <div class="transcript-actions">
+            <button id="copy-transcript" class="secondary">复制全文</button>
+            <a id="transcript-download" class="secondary" download>下载 TXT</a>
+            <a id="srt-download" class="secondary" download hidden>下载 SRT</a>
           </div>
         </div>
       </div>
     </section>
-
     <section class="history-band" aria-labelledby="history-title">
-      <div class="content-width">
-        <div class="history-heading">
-          <h2 id="history-title">最近任务</h2>
-          <span>自动保留 7 天</span>
+      <div class="section-head">
+        <h2 id="history-title">最近任务</h2>
+        <span class="retention" title="过期记录和本机缓存会在启动时清理">{{ icon('clock') }}保留 {{ retention }}</span>
+      </div>
+      <div class="surface">
+        <div id="history-list"></div>
+        <div class="empty-history" id="empty-history">
+          <img src="/static/empty.svg" width="136" height="90" alt="">
+          <p>暂无任务</p>
         </div>
-        <div id="history-list" class="history-list">
-          <p class="empty-history">暂无任务</p>
-        </div>
+        <p id="history-error" class="action-error" hidden>任务暂时无法读取 <button class="link-action" id="reload-history">重新加载</button></p>
       </div>
     </section>
   </main>
+  <footer>{{ icon('shield') }}文件保存在本机</footer>
 
-  <footer>仅处理公开可访问或已获得授权的内容</footer>
-  <script src="/static/app.js" defer></script>
+  {% macro dialog_header(id, text) -%}
+    <div class="dialog-head">
+      <h2 id="{{ id }}">{{ text }}</h2>
+      <button class="icon-button" data-close aria-label="关闭">{{ icon('close') }}</button>
+    </div>
+  {%- endmacro %}
+  <dialog id="text-dialog" aria-labelledby="text-heading">
+    {{ dialog_header('text-heading', '作品文案') }}
+    <p id="text-source" class="muted"></p>
+    <textarea id="text-output" readonly aria-labelledby="text-heading" spellcheck="false"></textarea>
+    <p id="video-tags" hidden></p>
+    <div class="text-actions">
+      <button class="primary" id="copy-text">{{ icon('clipboard') }}<span>复制</span></button>
+      <a class="secondary" id="save-text" download>{{ icon('download') }}保存 TXT</a>
+    </div>
+    <p id="copy-feedback" role="status" hidden></p>
+  </dialog>
+  <dialog id="platform-dialog" aria-labelledby="platform-title">
+    {{ dialog_header('platform-title', '全部平台') }}
+    <p>可识别以下 10 个平台的分享链接。能否提取取决于作品权限、网络和平台限制。</p>
+    <div id="site-list">
+      {% for key, site in sites.items() %}
+      <div data-id="{{ key }}" data-name="{{ site.name }}">
+        {{ brand(key) }}<div><strong>{{ site.name }}</strong><small>{{ site.description }}</small></div>
+      </div>
+      {% endfor %}
+    </div>
+    <p>支持直接粘贴分享文案。一次处理一条链接，暂不支持主页、合集和直播。</p>
+  </dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    {{ dialog_header('help-title', '使用帮助') }}
+    <h3>如何保存视频？</h3>
+    <p>粘贴链接后按回车或点击「开始解析」。同一帖子里有多段视频时，先选片段，再选画质。文件准备好后点击「保存视频」。</p>
+    <h3>如何提取标题和正文？</h3>
+    <p>解析后点“提取标题”或“提取正文”，可复制原文或保存 TXT。平台只提供一段文案时，标题取自正文首行。没有正文时，可用“提取字幕”识别视频里的语音。</p>
+    <h3>能拿到原画质吗？</h3>
+    <p>有多档时默认选最高一档。抖音分享页可能只提供一个版本，下载后可查看实际分辨率。平台可能已压缩视频，画面里已有的水印会保留。</p>
+    <h3>为什么解析失败？</h3>
+    <p>抖音、小红书请粘贴刚复制的完整分享文案，保留链接后的参数。图文笔记和失效短链无法下载为视频。</p>
+    <p>Reddit 原帖无法打开时，可粘贴 v.redd.it 视频直链。Vimeo 取决于作者开放的权限。需要登录或受限的作品，也可以导入已获授权的本地文件。</p>
+    <h3>文件放在哪里？</h3>
+    <p>任务在本机保留 {{ retention }}，过期后会在下次启动时清理。需长期保存的文件，请单独下载。删除任务也会删除对应的本机缓存。</p>
+    <p class="footnote">仅处理公开可访问或已获得授权的内容，请尊重创作者和平台规则。</p>
+  </dialog>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    {{ dialog_header('settings-title', '设置') }}
+    <h3>本机处理能力</h3>
+    <div class="setting-row">音视频处理 <span id="ffmpeg-state">检查中</span></div>
+    <div class="setting-row">语音转写 <span id="speech-state">检查中</span></div>
+    <p>转写在本机运行，首次使用时可能需要联网下载语音模型。</p>
+    <details class="advanced-settings">
+      <summary>高级选项{{ icon('down') }}</summary>
+      <div class="setting-row">抖音 Cookie <span id="cookie-status">正在检查</span></div>
+      <p>仅在抖音要求授权时导入 Netscape 格式的抖音 cookies.txt。Cookie 仅保存在本机，随时可以删除，请勿分享给他人。</p>
+      <div class="settings-actions">
+        <button id="cookie-import" class="secondary" hidden>导入</button>
+        <button id="cookie-delete" class="danger" hidden>删除授权</button>
+      </div>
+      <p id="cookie-feedback" role="status"></p>
+    </details>
+  </dialog>
+  <input id="cookie-file" type="file" accept=".txt,text/plain" hidden>
+  <div id="toast" role="status" hidden></div>
 </body>
 </html>

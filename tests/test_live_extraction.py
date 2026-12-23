@@ -2,18 +2,14 @@ import os
 
 import pytest
 
-from app.domain import Platform
 from app.extractor import YtDlpExtractor
-from app.url_parser import parse_input
+from app.url_parser import SITES, parse_input
 
 
 @pytest.mark.live
 @pytest.mark.parametrize(
     ("environment_name", "expected_platform"),
-    [
-        ("TEST_DOUYIN_URL", Platform.DOUYIN),
-        ("TEST_BILIBILI_URL", Platform.BILIBILI),
-    ],
+    [(f"TEST_{site.value.upper()}_URL", site) for site in SITES],
 )
 def test_public_resource_can_be_probed(environment_name, expected_platform):
     url = os.getenv(environment_name)

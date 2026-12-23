@@ -19,7 +19,8 @@ class DesktopServer:
             application,
             host=host,
             port=port,
-            log_level="info",
+            log_config=None,
+            access_log=False,
         )
         self.server = uvicorn.Server(config)
         self.thread = Thread(target=self.server.run, daemon=True)
@@ -63,6 +64,8 @@ def run_desktop(
     server = server_factory(create_app(), "127.0.0.1", port)
     url = f"http://127.0.0.1:{port}"
     server.start_and_wait(f"{url}/health")
+    if hasattr(webview_module, "settings"):
+        webview_module.settings["ALLOW_DOWNLOADS"] = True
     webview_module.create_window(
         "VIDPARSE",
         url,

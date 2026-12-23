@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="link" viewBox="0 0 24 24"><path d="M9.5 14.5a5 5 0 0 0 7 0l3.3-3.3a5 5 0 0 0-7-7L11 6M14.5 9.5a5 5 0 0 0-7 0l-3.3 3.3a5 5 0 0 0 7 7L13 18"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v1M3 9h17.4a1.6 1.6 0 0 1 1.6 1.9l-1.4 8a1.7 1.7 0 0 1-1.7 1.5H5A2 2 0 0 1 3 19L2 7h3"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.6"/><path d="M9.3 9a2.8 2.8 0 1 1 4 2.5C12.3 12 12 12.6 12 13.4m0 3.4h.01" stroke-width="2.1"/></symbol>
+  <symbol id="settings" viewBox="0 0 24 24"><path d="M9.68 3.93 10.28 1.64 13.72 1.64 14.32 3.93 16.07 4.65 18.1 3.46 20.54 5.9 19.35 7.93 20.07 9.68 22.36 10.28 22.36 13.72 20.07 14.32 19.35 16.07 20.54 18.1 18.1 20.54 16.07 19.35 14.32 20.07 13.72 22.36 10.28 22.36 9.68 20.07 7.93 19.35 5.9 20.54 3.46 18.1 4.65 16.07 3.93 14.32 1.64 13.72 1.64 10.28 3.93 9.68 4.65 7.93 3.46 5.9 5.9 3.46 7.93 4.65Z"/><circle cx="12" cy="12" r="3.5"/></symbol>
+  <symbol id="clipboard" viewBox="0 0 24 24"><rect x="8.5" y="2" width="7" height="4.2" rx="1.3"/><path d="M8.5 4H6a2 2 0 0 0-2 2v13a2.5 2.5 0 0 0 2.5 2.5h11A2.5 2.5 0 0 0 20 19V6a2 2 0 0 0-2-2h-2.5M8 11h8m-8 4.5h5"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="M12 6.5V12l3.8 2.5"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2C9 4 6 5 3.7 5.5V12c0 5 5.3 8.5 8.3 10 3-1.5 8.3-5 8.3-10V5.5C18 5 15 4 12 2zM8.4 11.9l2.5 2.5 4.9-5"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 2.5V15m-5-5 5 5 5-5M3 15v3.4A2.6 2.6 0 0 0 5.6 21h12.8a2.6 2.6 0 0 0 2.6-2.6V15"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3M7 8l5-5 5 5M3 15v3.4A2.6 2.6 0 0 0 5.6 21h12.8a2.6 2.6 0 0 0 2.6-2.6V15"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="audio" viewBox="0 0 24 24"><path d="M9 17.5V6l12-3v12"/><ellipse cx="5.7" cy="18" rx="3.3" ry="2.8"/><ellipse cx="17.7" cy="15.5" rx="3.3" ry="2.8"/></symbol>
+  <symbol id="captions" viewBox="0 0 24 24"><rect x="1.9" y="4" width="20.2" height="16" rx="3"/><path d="M10.2 10a2.4 2.4 0 0 0-4.5 1v2a2.4 2.4 0 0 0 4.5 1m8-4a2.4 2.4 0 0 0-4.5 1v2a2.4 2.4 0 0 0 4.5 1"/></symbol>
+  <symbol id="image" viewBox="0 0 24 24"><rect x="2.6" y="3" width="18.8" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="m3 17 4-4 4 4 5-6 5 5"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 5V2.5h6V5m-10 1 1.3 13A2.2 2.2 0 0 0 8.5 21h7a2.2 2.2 0 0 0 2.2-2L19 6M10 10v7m4-7v7"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="retry" viewBox="0 0 24 24"><path d="M3.5 5v6H10M4 10a8.3 8.3 0 1 1 1.5 7"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.6"/><path d="M12 7v6m0 4h.01"/></symbol>
+  <symbol id="video" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><path stroke-width="3.5" d="M5 12h.01m6.99 0h.01M19 12h.01"/></symbol>
+  <symbol id="title" viewBox="0 0 24 24"><path d="M4 8V5h16v3M12 5v14m-4 0h8"/></symbol>
+  <symbol id="paragraph" viewBox="0 0 24 24"><path d="M4 5h16M4 10h12M4 15h16M4 20h9"/></symbol>
+</svg>

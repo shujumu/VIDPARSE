@@ -9,6 +9,8 @@ def test_spec_includes_frontend_and_brand_assets():
     assert '"assets"' in text
     assert '"vidparse.ico"' in text
     assert "app.desktop" in text
+    assert '"mcp_server.py"' in text
+    assert 'name="VIDPARSE-MCP"' in text
 
 
 def test_open_source_files_are_complete():
@@ -18,6 +20,8 @@ def test_open_source_files_are_complete():
         "SECURITY.md",
         "CHANGELOG.md",
         ".env.example",
+        "docs/mcp.md",
+        "docs/credits.md",
     ]
 
     assert all(Path(name).is_file() for name in required)
@@ -30,13 +34,14 @@ def test_ci_covers_windows_and_macos():
     text = Path(".github/workflows/test.yml").read_text(encoding="utf-8")
 
     assert "windows-latest" in text
-    assert "macos-latest" in text
+    assert "macos-26-intel" in text
     assert 'pytest -m "not live"' in text
 
     build_text = Path(".github/workflows/build-desktop.yml").read_text(
         encoding="utf-8"
     )
     assert "workflow_dispatch" in build_text
+    assert "macos-latest" in build_text
     assert "VIDPARSE.app" in build_text
 
 
