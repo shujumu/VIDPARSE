@@ -10,7 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        # Use the Intel pool for routine tests. Desktop builds test on Apple Silicon.
+        os: [windows-latest, macos-26-intel]
         python-version: ["3.11"]
     steps:
       - uses: actions/checkout@v4

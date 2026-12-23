@@ -34,13 +34,14 @@ def test_ci_covers_windows_and_macos():
     text = Path(".github/workflows/test.yml").read_text(encoding="utf-8")
 
     assert "windows-latest" in text
-    assert "macos-latest" in text
+    assert "macos-26-intel" in text
     assert 'pytest -m "not live"' in text
 
     build_text = Path(".github/workflows/build-desktop.yml").read_text(
         encoding="utf-8"
     )
     assert "workflow_dispatch" in build_text
+    assert "macos-latest" in build_text
     assert "VIDPARSE.app" in build_text
 
 
